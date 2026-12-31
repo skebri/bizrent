@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 /**
  * Writes to the lead: by email through lemlist or the connected Microsoft mailbox, or on LinkedIn through lemlist.
  * `manual: true` only records a message the seller sent from their own mail program.
- * With `offerId`, the offer is marked as sent and the lead moves to "Ponuda poslata".
+ * With `offerId` or `offerIds`, those offers are marked as sent and the lead moves to "Ponuda poslata".
  */
 export async function POST(req: Request, { params }: Ctx) {
   const { id } = await params;
@@ -23,8 +23,16 @@ export async function POST(req: Request, { params }: Ctx) {
     const message = text(body.message, 20_000) ?? "";
     if (message.length < 2) throw new BadRequest("Poruka je prazna.");
     const channel = body.channel === "linkedin" ? "linkedin" : "email";
-    const offer = isUuid(body.offerId) ? await getLeadOffer(id, body.offerId) : null;
-    if (body.offerId && !offer) throw new BadRequest("Ponuda nije pronađena.");
+    // One email can carry several offers, e.g. two cars the lead asked about or a fleet request.
+    const wanted = [...(Array.isArray(body.offerIds) ? body.offerIds : []), body.offerId].filter((v) => v !== undefined && v !== null);
+    if (wanted.length > 20 || !wanted.every(isUuid)) throw new BadRequest("Ponuda nije pronađena.");
+    const sentOffers = [];
+    for (const offerId of new Set(wanted as string[])) {
+      const found = await getLeadOffer(id, offerId);
+      if (!found) throw new BadRequest("Ponuda nije pronađena.");
+      sentOffers.push(found);
+    }
+    const offer = sentOffers[0] ?? null;
     const user = await requireEmployee();
     let via;
     try {
@@ -42,7 +50,7 @@ export async function POST(req: Request, { params }: Ctx) {
       throw err;
     }
     if (offer) {
-      await markOfferSent(offer.id);
+      for (const o of sentOffers) await markOfferSent(o.id);
       // Won, lost and negotiating leads keep their status; earlier ones move to "offer sent".
       if (["novi", "kontaktiran", "zainteresovan"].includes(lead.stage)) {
         await updateLeadRow(id, { stage: "ponuda", stageManual: true });

@@ -104,6 +104,8 @@ export interface ExternalCosts {
 const QUOTED = "prema dostavljenoj ponudi";
 
 export interface OfferInput {
+  /** A fleet request: the same vehicle and terms, this many times. The rate stays per vehicle. */
+  vehicleCount?: number;
   clientName: string;
   preparedBy: string;
   rentalType: RentalType;
@@ -279,7 +281,10 @@ export function buildOffer(input: OfferInput): Offer {
 
   const summary: Offer["summary"] = [{ label: "Period najma", value: `${termMonths} meseci` }];
   if (!lease || full) summary.push({ label: "Ugovorena kilometraža", value: `${num(contractedKm)}km` });
-  summary.push({ label: `Mesečna rata ${termMonths}mes`, value: `${num(monthlyRate)}€`, suffix: vatWord });
+  const vehicles = Math.max(1, Math.round(input.vehicleCount ?? 1));
+  if (vehicles > 1) summary.push({ label: "Broj vozila", value: String(vehicles) });
+  summary.push({ label: vehicles > 1 ? `Mesečna rata po vozilu ${termMonths}mes` : `Mesečna rata ${termMonths}mes`, value: `${num(monthlyRate)}€`, suffix: vatWord });
+  if (vehicles > 1) summary.push({ label: `Ukupno mesečno za ${vehicles} vozila`, value: `${num(monthlyRate * vehicles)}€`, suffix: vatWord });
   if (lease) {
     summary.push({ label: "Učešće", value: `${downPct}% - ${num(downEur)}€` });
     summary.push({ label: "Otkup", value: `${buyoutPct}% - ${num(buyoutEur)}€` });
