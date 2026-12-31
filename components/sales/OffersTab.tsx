@@ -38,6 +38,18 @@ export default function OffersTab({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  async function create() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ offer: LeadOffer }>("/api/sales/offers", "POST", {});
+      window.location.assign(`/sales/offers/${r.offer.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ponuda nije napravljena.");
+      setBusy(false);
+    }
+  }
+
   async function decide(offer: LeadOffer, status: string, lostReason?: string) {
     setBusy(true);
     setError(null);
@@ -96,12 +108,15 @@ export default function OffersTab({
             </option>
           ))}
         </select>
+        <button className={`${primaryButton} ml-auto`} disabled={busy} title="Ponuda koju pišete sami ili gotov fajl. Za ponudu vezanu za leada krenite iz leada." onClick={create}>
+          + Nova ponuda
+        </button>
       </div>
       <ErrorNote text={error} />
       {shown.length === 0 ? (
         <Empty>
           {offers.length === 0
-            ? "Još nema ponuda. Otvorite leada i kliknite „Napravi ponudu“."
+            ? "Još nema ponuda. Otvorite leada i kliknite „Napravi ponudu“, ili napišite ponudu sami dugmetom „Nova ponuda“."
             : "Nijedna ponuda ne odgovara filterima."}
         </Empty>
       ) : (
@@ -129,6 +144,8 @@ export default function OffersTab({
                       <div className="text-xs text-slate-500">
                         {o.offerNumber} · {fmtDate(o.createdAt)}
                         {o.createdBy && ` · ${o.createdBy}`}
+                        {o.origin === "rucno" && " · ručno"}
+                        {o.fileName && ` · 📎 ${o.fileOnly ? "samo fajl" : "sa fajlom"}`}
                       </div>
                     </td>
                     <td className={td}>
@@ -137,7 +154,7 @@ export default function OffersTab({
                           {o.leadName || "Lead"}
                         </button>
                       ) : (
-                        <span className="text-slate-400">lead obrisan</span>
+                        <span className="text-slate-400">bez leada</span>
                       )}
                       {o.companyName && o.companyName !== o.leadName && <div className="text-xs text-slate-500">{o.companyName}</div>}
                     </td>
@@ -188,6 +205,9 @@ export default function OffersTab({
                         </button>
                       ) : (
                         <span className="flex items-center justify-end gap-3 text-xs font-semibold">
+                          <a className="text-slate-700 hover:underline" href={`/sales/offers/${o.id}`}>
+                            Izmeni
+                          </a>
                           {!o.sentAt && o.leadId && (
                             <a className="text-blue-700 hover:underline" href={`/sales?lead=${o.leadId}&offer=${o.id}`}>
                               Pošalji

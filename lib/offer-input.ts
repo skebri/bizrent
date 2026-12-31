@@ -44,3 +44,34 @@ export function sanitizeOffer(input: Offer & { photoBase64?: unknown }): Offer {
     },
   };
 }
+
+const RENTAL_TYPE_IDS = ["car_subscription", "lease_to_own", "business_rent"];
+const int = (v: unknown, max: number): number => {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), max) : 0;
+};
+
+/**
+ * An offer as stored for the client: bounded text, sane numbers, and nothing internal.
+ * Used for offers saved from the assistant and for offers typed or changed in the editor.
+ */
+export function clientOffer(input: Offer): Offer {
+  const clean = sanitizeOffer(input);
+  const rate = typeof clean.monthlyRateEur === "number" && Number.isFinite(clean.monthlyRateEur) && clean.monthlyRateEur >= 0 ? clean.monthlyRateEur : 0;
+  return {
+    ...clean,
+    createdAt: str(clean.createdAt, 40) || new Date().toISOString(),
+    preparedBy: str(clean.preparedBy, 120),
+    rentalType: RENTAL_TYPE_IDS.includes(clean.rentalType) ? clean.rentalType : "car_subscription",
+    packageId: clean.packageId === "pro" ? "pro" : "essential",
+    termMonths: int(clean.termMonths, 120),
+    contractedKm: int(clean.contractedKm, 2_000_000),
+    servicesCount: int(clean.servicesCount, 60),
+    monthlyRateEur: Math.min(rate, 1_000_000),
+    rateSuffix: str(clean.rateSuffix, 40),
+    costLines: [],
+    calculatedMonthlyEur: rate,
+    rateOverridden: false,
+    isDraft: false,
+  };
+}

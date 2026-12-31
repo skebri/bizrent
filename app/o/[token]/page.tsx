@@ -18,5 +18,5 @@ export default async function PublicOfferPage({ params }: { params: Promise<{ to
   if (!(await requireEmployee().catch(() => null))) await recordOfferView(token).catch(() => {});
   const stored = sanitizeOffer(row.data as Offer);
   const offer: Offer = { ...stored, costLines: [], calculatedMonthlyEur: stored.monthlyRateEur, rateOverridden: false, preparedBy: "" };
-  return <PublicOffer offer={offer} photo={row.photo} />;
+  return <PublicOffer offer={offer} photo={row.photo} title={row.title} file={row.fileName ? { name: row.fileName, href: `/o/${token}/file`, only: row.fileOnly } : null} />;
 }

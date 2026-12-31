@@ -160,7 +160,30 @@ export const isOfferStatus = (v: unknown): v is OfferStatus => OFFER_STATUSES.so
 export const LOST_REASONS = ["Cena", "Vozilo", "Rok isporuke", "Konkurencija", "Odustao od najma", "Bez odgovora", "Drugo"] as const;
 
 /** An offer saved for a lead. */
+/** How an offer was made: by the assistant, typed in the editor, or a ready-made file. */
+export const OFFER_ORIGINS = [
+  { id: "asistent", label: "Asistent" },
+  { id: "rucno", label: "Ručno" },
+] as const;
+
+/** Files that can be attached to an offer, by extension. */
+export const OFFER_FILE_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  doc: "application/msword",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+};
+export const OFFER_FILE_MAX_BYTES = 4_000_000;
+
 export interface LeadOffer {
+  origin: string;
+  /** Name of the attached ready-made file, if any. */
+  fileName: string | null;
+  /** The client sees only the attached file, not the offer page. */
+  fileOnly: boolean;
   status: OfferStatus;
   /** How many times the client opened the offer link. */
   viewCount: number;
