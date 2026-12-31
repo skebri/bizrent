@@ -14,19 +14,22 @@ import {
   leadName,
   type Client,
   type Lead,
+  type LeadOffer,
   type Overview,
   type Rental,
 } from "@/lib/sales/types";
 import { deadlineText, isTracked, rentalDeadlines, urgency, type Deadline, type DeadlineKind } from "@/lib/sales/deadlines";
 import ClientDrawer from "./ClientDrawer";
 import LeadDrawer from "./LeadDrawer";
+import OffersTab from "./OffersTab";
 import RentalDrawer from "./RentalDrawer";
 import { LEVEL_TEXT, LEVEL_TONE, Badge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
 
-type Tab = "overview" | "leads" | "clients" | "rentals" | "deadlines";
+type Tab = "overview" | "leads" | "offers" | "clients" | "rentals" | "deadlines";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Pregled" },
   { id: "leads", label: "Leadovi" },
+  { id: "offers", label: "Ponude" },
   { id: "clients", label: "Klijenti" },
   { id: "rentals", label: "Najmovi" },
   { id: "deadlines", label: "Rokovi" },
@@ -71,6 +74,7 @@ export default function SalesPanel() {
   const [tab, setTab] = useState<Tab>("overview");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [offers, setOffers] = useState<LeadOffer[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [rentals, setRentals] = useState<Rental[]>([]);
   const [loadError, setLoadError] = useState<{ text: string; noDatabase: boolean } | null>(null);
@@ -89,12 +93,14 @@ export default function SalesPanel() {
 
   const reload = useCallback(async () => {
     try {
-      const [o, l, c, r] = await Promise.all([
+      const [o, l, c, r, f] = await Promise.all([
         api<Overview>("/api/sales/overview"),
         api<{ leads: Lead[] }>("/api/sales/leads"),
         api<{ clients: Client[] }>("/api/sales/clients"),
         api<{ rentals: Rental[] }>("/api/sales/rentals"),
+        api<{ offers: LeadOffer[] }>("/api/sales/offers"),
       ]);
+      setOffers(f.offers);
       setOverview(o);
       setLeads(l.leads);
       setClients(c.clients);
@@ -221,6 +227,7 @@ export default function SalesPanel() {
               {t.label}
               {t.id === "leads" && ` (${leads.length})`}
               {t.id === "clients" && ` (${clients.length})`}
+              {t.id === "offers" && ` (${offers.length})`}
               {t.id === "rentals" && ` (${rentals.length})`}
               {t.id === "deadlines" && dueSoon.length > 0 && (
                 <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs text-white">{dueSoon.length}</span>
@@ -575,6 +582,18 @@ export default function SalesPanel() {
                 </div>
               )}
             </>
+          )}
+
+          {tab === "offers" && (
+            <OffersTab
+              offers={offers}
+              onChanged={() => void reload()}
+              onOpenLead={(id) => setOpen({ kind: "lead", id })}
+              onOpenRental={(id) => {
+                setTab("rentals");
+                setOpen({ kind: "rental", id });
+              }}
+            />
           )}
 
           {tab === "rentals" && (

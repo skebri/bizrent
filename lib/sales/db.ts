@@ -164,6 +164,16 @@ create table if not exists sales_offers (
 );
 create index if not exists sales_offers_lead_idx on sales_offers (lead_id, created_at desc);
 
+-- Offer follow-up: status, how often the client opened the link, and the outcome.
+alter table sales_offers add column if not exists status text not null default 'nacrt';
+alter table sales_offers add column if not exists view_count integer not null default 0;
+alter table sales_offers add column if not exists first_viewed_at timestamptz;
+alter table sales_offers add column if not exists last_viewed_at timestamptz;
+alter table sales_offers add column if not exists decided_at timestamptz;
+alter table sales_offers add column if not exists lost_reason text not null default '';
+alter table sales_offers add column if not exists rental_id uuid references sales_rentals(id) on delete set null;
+update sales_offers set status = 'poslata' where status = 'nacrt' and sent_at is not null;
+
 create table if not exists sales_state (
   key text primary key,
   value jsonb not null,
