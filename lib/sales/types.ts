@@ -148,8 +148,30 @@ export interface LeadMessage {
   sender: string | null;
 }
 
+export const OFFER_STATUSES = [
+  { id: "nacrt", label: "Nacrt", tone: "slate" },
+  { id: "poslata", label: "Poslata", tone: "violet" },
+  { id: "prihvacena", label: "Prihvaćena", tone: "green" },
+  { id: "odbijena", label: "Odbijena", tone: "red" },
+] as const;
+export type OfferStatus = (typeof OFFER_STATUSES)[number]["id"];
+export const isOfferStatus = (v: unknown): v is OfferStatus => OFFER_STATUSES.some((s) => s.id === v);
+
+export const LOST_REASONS = ["Cena", "Vozilo", "Rok isporuke", "Konkurencija", "Odustao od najma", "Bez odgovora", "Drugo"] as const;
+
 /** An offer saved for a lead. */
 export interface LeadOffer {
+  status: OfferStatus;
+  /** How many times the client opened the offer link. */
+  viewCount: number;
+  lastViewedAt: string | null;
+  decidedAt: string | null;
+  lostReason: string;
+  leadId: string | null;
+  leadName: string;
+  companyName: string;
+  channel: string | null;
+  direction: string | null;
   id: string;
   token: string;
   offerNumber: string;

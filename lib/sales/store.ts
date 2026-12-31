@@ -466,19 +466,66 @@ function toOffer(r: Row): LeadOffer {
     createdBy: s(r.created_by),
     createdAt: iso(r.created_at) ?? "",
     sentAt: iso(r.sent_at),
+    status: s(r.status) as LeadOffer["status"],
+    viewCount: Number(r.view_count ?? 0),
+    lastViewedAt: iso(r.last_viewed_at),
+    decidedAt: iso(r.decided_at),
+    lostReason: s(r.lost_reason),
+    leadId: (r.lead_id as string | null) ?? null,
+    leadName: [s(r.first_name), s(r.last_name)].filter(Boolean).join(" ") || s(r.email) || s(r.company_name),
+    companyName: s(r.company_name),
+    channel: (r.channel as string | null) ?? null,
+    direction: (r.direction as string | null) ?? null,
   };
 }
 
-const OFFER_COLUMNS = "id, token, offer_number, title, monthly_rate_eur, rate_suffix, created_by, created_at, sent_at";
+const OFFER_SELECT = `
+  select o.id, o.token, o.offer_number, o.title, o.monthly_rate_eur, o.rate_suffix, o.created_by, o.created_at, o.sent_at,
+    o.status, o.view_count, o.last_viewed_at, o.decided_at, o.lost_reason, o.lead_id,
+    l.first_name, l.last_name, l.email, l.company_name, l.channel, l.direction
+  from sales_offers o left join sales_leads l on l.id = o.lead_id`;
+
+export async function listOffers(): Promise<LeadOffer[]> {
+  return (await query(`${OFFER_SELECT} order by o.created_at desc limit 2000`)).map(toOffer);
+}
 
 export async function listLeadOffers(leadId: string): Promise<LeadOffer[]> {
-  const rows = await query(`select ${OFFER_COLUMNS} from sales_offers where lead_id = $1 order by created_at desc limit 50`, [leadId]);
-  return rows.map(toOffer);
+  return (await query(`${OFFER_SELECT} where o.lead_id = $1 order by o.created_at desc limit 50`, [leadId])).map(toOffer);
+}
+
+export async function getOffer(offerId: string): Promise<LeadOffer | null> {
+  const rows = await query(`${OFFER_SELECT} where o.id = $1`, [offerId]);
+  return rows[0] ? toOffer(rows[0]) : null;
 }
 
 export async function getLeadOffer(leadId: string, offerId: string): Promise<LeadOffer | null> {
-  const rows = await query(`select ${OFFER_COLUMNS} from sales_offers where lead_id = $1 and id = $2`, [leadId, offerId]);
-  return rows[0] ? toOffer(rows[0]) : null;
+  const offer = await getOffer(offerId);
+  return offer && offer.leadId === leadId ? offer : null;
+}
+
+/** The full stored offer, for turning an accepted offer into a rental. */
+export async function getOfferData(offerId: string): Promise<{ data: unknown; rentalId: string | null } | null> {
+  const rows = await query<{ data: unknown; rental_id: string | null }>("select data, rental_id from sales_offers where id = $1", [offerId]);
+  return rows[0] ? { data: rows[0].data, rentalId: rows[0].rental_id } : null;
+}
+
+export async function setOfferStatus(offerId: string, status: string, lostReason: string, rentalId?: string | null): Promise<void> {
+  await query(
+    `update sales_offers set status = $2, lost_reason = $3,
+       decided_at = case when $2 in ('prihvacena', 'odbijena') then now() else null end,
+       rental_id = coalesce($4, rental_id)
+     where id = $1`,
+    [offerId, status, lostReason, rentalId ?? null],
+  );
+}
+
+/** Counts a client opening the offer link. */
+export async function recordOfferView(token: string): Promise<void> {
+  await query(
+    `update sales_offers set view_count = view_count + 1, first_viewed_at = coalesce(first_viewed_at, now()), last_viewed_at = now()
+     where token = $1`,
+    [token],
+  );
 }
 
 export async function createOfferRow(o: {
@@ -494,14 +541,17 @@ export async function createOfferRow(o: {
 }): Promise<LeadOffer> {
   const rows = await query(
     `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9) returning ${OFFER_COLUMNS}`,
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9) returning id`,
     [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy],
   );
-  return toOffer(rows[0]);
+  return (await getOffer(s(rows[0].id)))!;
 }
 
 export async function markOfferSent(offerId: string): Promise<void> {
-  await query("update sales_offers set sent_at = now() where id = $1", [offerId]);
+  await query(
+    "update sales_offers set sent_at = now(), status = case when status = 'nacrt' then 'poslata' else status end where id = $1",
+    [offerId],
+  );
 }
 
 /** The stored offer behind a public link, or null for an unknown token. */
