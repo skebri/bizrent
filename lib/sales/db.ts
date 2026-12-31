@@ -134,6 +134,14 @@ create table if not exists sales_rental_events (
 );
 create index if not exists sales_rental_events_rental_idx on sales_rental_events (rental_id, event_date desc);
 
+-- Where the lead first came from. Leads pulled from lemlist campaigns are outbound by definition.
+alter table sales_leads add column if not exists channel text;
+alter table sales_leads add column if not exists direction text;
+update sales_leads set
+  channel = case when lemlist_state like 'linkedin%' then 'lemlist_linkedin' else 'lemlist_email' end,
+  direction = 'outbound'
+where channel is null and source = 'lemlist';
+
 -- The lead's latest reply, kept for the list; the full conversation is read from lemlist on demand.
 alter table sales_leads add column if not exists last_reply_at timestamptz;
 alter table sales_leads add column if not exists last_reply_text text;
@@ -155,6 +163,23 @@ create table if not exists sales_offers (
   sent_at timestamptz
 );
 create index if not exists sales_offers_lead_idx on sales_offers (lead_id, created_at desc);
+
+-- Offer follow-up: status, how often the client opened the link, and the outcome.
+alter table sales_offers add column if not exists status text not null default 'nacrt';
+alter table sales_offers add column if not exists view_count integer not null default 0;
+alter table sales_offers add column if not exists first_viewed_at timestamptz;
+alter table sales_offers add column if not exists last_viewed_at timestamptz;
+alter table sales_offers add column if not exists decided_at timestamptz;
+alter table sales_offers add column if not exists lost_reason text not null default '';
+alter table sales_offers add column if not exists rental_id uuid references sales_rentals(id) on delete set null;
+update sales_offers set status = 'poslata' where status = 'nacrt' and sent_at is not null;
+
+-- Offers written by hand or sent as a ready-made file.
+alter table sales_offers add column if not exists origin text not null default 'asistent';
+alter table sales_offers add column if not exists file_name text;
+alter table sales_offers add column if not exists file_type text;
+alter table sales_offers add column if not exists file_data bytea;
+alter table sales_offers add column if not exists file_only boolean not null default false;
 
 create table if not exists sales_state (
   key text primary key,

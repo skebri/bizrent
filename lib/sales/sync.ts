@@ -13,7 +13,7 @@ import {
   type LlExportLead,
 } from "./lemlist";
 import { loadConversation, NoConversationError } from "./messages";
-import { leadsNeedingReplyText, saveLastReply } from "./store";
+import { fillLemlistSource, leadsNeedingReplyText, saveLastReply } from "./store";
 import type { Lead, LeadStage, LemlistCampaign, SyncStatus } from "./types";
 
 interface SyncState {
@@ -238,6 +238,8 @@ export async function runSync(): Promise<SyncResult> {
       leadCount += leads.length;
     }
 
+    await fillLemlistSource();
+
     // Overlap by an hour so nothing created during the previous run is missed.
     const since = activitiesSince ? new Date(Date.parse(activitiesSince) - 3_600_000) : null;
     const activities = await listActivitiesSince(since);
@@ -319,6 +321,7 @@ export async function applyWebhookEvent(event: Record<string, unknown>): Promise
   );
   const id = rows[0]?.id;
   if (!id) return;
+  await fillLemlistSource();
   const activityId = str(event._id) || `hook_${leadId}_${type}_${createdAt}`;
   await query(
     `insert into sales_activities (id, lead_id, type, campaign_name, subject, created_at)

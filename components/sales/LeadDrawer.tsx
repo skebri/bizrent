@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   CLIENT_KINDS,
+  LEAD_CHANNELS,
   LEAD_STAGES,
   activityLabel,
   leadName,
@@ -36,6 +37,8 @@ const blank = {
   linkedinUrl: "",
   notes: "",
   stage: "novi" as LeadStage,
+  channel: "",
+  direction: "",
 };
 
 export default function LeadDrawer({
@@ -68,6 +71,8 @@ export default function LeadDrawer({
           linkedinUrl: lead.linkedinUrl,
           notes: lead.notes,
           stage: lead.stage,
+          channel: lead.channel ?? "",
+          direction: lead.direction ?? "",
         }
       : blank,
   );
@@ -148,6 +153,18 @@ export default function LeadDrawer({
         <TextField label="Firma" value={form.companyName} onChange={set("companyName")} />
         <TextField label="Pozicija" value={form.jobTitle} onChange={set("jobTitle")} />
         <TextField label="LinkedIn" value={form.linkedinUrl} onChange={set("linkedinUrl")} wide />
+        <SelectField
+          label="Izvor (kanal)"
+          value={form.channel}
+          onChange={set("channel")}
+          options={[{ id: "", label: "Nepoznat" }, ...LEAD_CHANNELS]}
+        />
+        <SelectField
+          label="Smer"
+          value={form.direction}
+          onChange={set("direction")}
+          options={[{ id: "", label: "Nepoznat" }, { id: "inbound", label: "Dolazni: javio se sam" }, { id: "outbound", label: "Odlazni: mi smo kontaktirali" }]}
+        />
         <SelectField label="Status" value={form.stage} onChange={(v) => setForm((f) => ({ ...f, stage: v }))} options={LEAD_STAGES} />
         {!lead && lemlistReady && (
           <SelectField

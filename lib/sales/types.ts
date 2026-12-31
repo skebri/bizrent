@@ -12,6 +12,30 @@ export const LEAD_STAGES = [
 export type LeadStage = (typeof LEAD_STAGES)[number]["id"];
 export const isLeadStage = (v: unknown): v is LeadStage => LEAD_STAGES.some((s) => s.id === v);
 
+/** Where a lead first came from. Set once, at first contact, so the statistics stay true. */
+export const LEAD_CHANNELS = [
+  { id: "lemlist_email", label: "lemlist email" },
+  { id: "lemlist_linkedin", label: "lemlist LinkedIn" },
+  { id: "website", label: "Sajt" },
+  { id: "email", label: "Direktan email" },
+  { id: "phone", label: "Telefon" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "referral", label: "Preporuka" },
+  { id: "event", label: "Sajam / događaj" },
+  { id: "other", label: "Ostalo" },
+] as const;
+export type LeadChannel = (typeof LEAD_CHANNELS)[number]["id"];
+export const isLeadChannel = (v: unknown): v is LeadChannel => LEAD_CHANNELS.some((s) => s.id === v);
+export const channelLabel = (v: string | null | undefined) => LEAD_CHANNELS.find((c) => c.id === v)?.label ?? "Nepoznat izvor";
+
+/** Inbound: the lead contacted BizRent first. Outbound: BizRent reached out first. */
+export const LEAD_DIRECTIONS = [
+  { id: "inbound", label: "Dolazni", tone: "green" },
+  { id: "outbound", label: "Odlazni", tone: "blue" },
+] as const;
+export type LeadDirection = (typeof LEAD_DIRECTIONS)[number]["id"];
+export const isLeadDirection = (v: unknown): v is LeadDirection => LEAD_DIRECTIONS.some((s) => s.id === v);
+
 export const RENTAL_TYPES = [
   { id: "car_subscription", label: "Car Subscription" },
   { id: "lease_to_own", label: "Lease to Own" },
@@ -79,6 +103,8 @@ export interface Lead {
   phone: string;
   linkedinUrl: string;
   source: "lemlist" | "manual";
+  channel: LeadChannel | null;
+  direction: LeadDirection | null;
   stage: LeadStage;
   /** True once someone set the stage by hand; the sync then leaves it alone. */
   stageManual: boolean;
@@ -122,8 +148,53 @@ export interface LeadMessage {
   sender: string | null;
 }
 
+export const OFFER_STATUSES = [
+  { id: "nacrt", label: "Nacrt", tone: "slate" },
+  { id: "poslata", label: "Poslata", tone: "violet" },
+  { id: "prihvacena", label: "Prihvaćena", tone: "green" },
+  { id: "odbijena", label: "Odbijena", tone: "red" },
+] as const;
+export type OfferStatus = (typeof OFFER_STATUSES)[number]["id"];
+export const isOfferStatus = (v: unknown): v is OfferStatus => OFFER_STATUSES.some((s) => s.id === v);
+
+export const LOST_REASONS = ["Cena", "Vozilo", "Rok isporuke", "Konkurencija", "Odustao od najma", "Bez odgovora", "Drugo"] as const;
+
 /** An offer saved for a lead. */
+/** How an offer was made: by the assistant, typed in the editor, or a ready-made file. */
+export const OFFER_ORIGINS = [
+  { id: "asistent", label: "Asistent" },
+  { id: "rucno", label: "Ručno" },
+] as const;
+
+/** Files that can be attached to an offer, by extension. */
+export const OFFER_FILE_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  doc: "application/msword",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+};
+export const OFFER_FILE_MAX_BYTES = 4_000_000;
+
 export interface LeadOffer {
+  origin: string;
+  /** Name of the attached ready-made file, if any. */
+  fileName: string | null;
+  /** The client sees only the attached file, not the offer page. */
+  fileOnly: boolean;
+  status: OfferStatus;
+  /** How many times the client opened the offer link. */
+  viewCount: number;
+  lastViewedAt: string | null;
+  decidedAt: string | null;
+  lostReason: string;
+  leadId: string | null;
+  leadName: string;
+  companyName: string;
+  channel: string | null;
+  direction: string | null;
   id: string;
   token: string;
   offerNumber: string;
@@ -211,6 +282,8 @@ export interface SyncStatus {
 
 export interface Overview {
   stageCounts: Record<LeadStage, number>;
+  /** Leads per channel and direction, with how many replied and how many were won. */
+  sources: { channel: string | null; direction: string | null; leads: number; replied: number; won: number }[];
   leadsTotal: number;
   clientsTotal: number;
   rentalsActive: number;

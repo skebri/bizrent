@@ -35,6 +35,12 @@ Leads, clients and rentals, stored in Postgres (`DATABASE_URL`; tables are creat
 - Offer for a lead: "Napravi ponudu" opens the assistant with the lead and their message as context (`/?lead=<id>`).
   "Sačuvaj i pošalji" stores the offer (`sales_offers`) and returns to the lead with an email holding a link to
   `/o/<token>`, the client-facing offer page. That page needs no login and never includes the internal cost lines.
+- Offer editor (`/sales/offers/<id>`, `components/sales/OfferEditor.tsx`): write an offer by hand, change one the
+  assistant made, or attach a ready-made file (PDF, Word, Excel, image, up to 4 MB, stored in `sales_offers.file_data`).
+  "Izračunaj po cenovniku" fills the form from `lib/pricing.ts`. The client link stays the same after an edit; with
+  "samo fajl" the link shows only a download page (`/o/<token>/file`).
+- The assistant can search the internet (Anthropic's web search tool, declared in `lib/tools.ts`). It has to be
+  enabled for the organisation in the Claude Console and is billed per search on top of tokens.
 
 ## Environment variables
 

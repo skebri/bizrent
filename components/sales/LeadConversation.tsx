@@ -138,6 +138,9 @@ export default function LeadConversation({
                   <a className="text-link hover:underline" href={`/o/${o.token}`} target="_blank" rel="noopener noreferrer">
                     Otvori
                   </a>
+                  <a className="text-link hover:underline" href={`/sales/offers/${o.id}`}>
+                    Izmeni
+                  </a>
                   {canSend && (
                     <button className="text-link hover:underline" onClick={() => setDraft({ offerId: o.id, text: offerEmail(lead, o) })}>
                       {o.sentAt ? "Pošalji ponovo" : "Pošalji"}
@@ -174,15 +177,30 @@ export default function LeadConversation({
         </div>
       ) : (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a className={primaryButton} href={`/?lead=${lead.id}`}>
+          <a className={primaryButton} href={`/?lead=${lead.id}`} title="Asistent traži vozilo, računa ratu i sastavlja ponudu">
             Napravi ponudu
           </a>
+          <button
+            className={secondaryButton}
+            title="Ponuda koju pišete sami ili gotov fajl (PDF, Word)"
+            onClick={async () => {
+              try {
+                const r = await api<{ offer: LeadOffer }>("/api/sales/offers", "POST", { leadId: lead.id });
+                window.location.assign(`/sales/offers/${r.offer.id}`);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Ponuda nije napravljena.");
+              }
+            }}
+          >
+            Napiši ručno ili priloži fajl
+          </button>
           {canSend && (
             <button className={secondaryButton} onClick={() => { setSent(false); setDraft({ offerId: null, text: "" }); }}>
               Odgovori
             </button>
           )}
           {sent && <span className="text-sm font-semibold text-green-ink">Mejl je poslat.</span>}
+          <ErrorNote text={error} />
         </div>
       )}
     </div>

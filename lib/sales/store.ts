@@ -23,6 +23,8 @@ function toLead(r: Row): Lead {
     phone: s(r.phone),
     linkedinUrl: s(r.linkedin_url),
     source: r.source === "lemlist" ? "lemlist" : "manual",
+    channel: (r.channel as Lead["channel"]) ?? null,
+    direction: (r.direction as Lead["direction"]) ?? null,
     stage: s(r.stage) as LeadStage,
     stageManual: r.stage_manual === true,
     notes: s(r.notes),
@@ -170,6 +172,8 @@ const LEAD_COLUMNS = {
   linkedinUrl: "linkedin_url",
   stage: "stage",
   stageManual: "stage_manual",
+  channel: "channel",
+  direction: "direction",
   notes: "notes",
   clientId: "client_id",
   source: "source",
@@ -400,6 +404,11 @@ export async function deleteRentalEvent(rentalId: string, eventId: string): Prom
 /* ---------- overview ---------- */
 
 export async function overviewNumbers(): Promise<Omit<Overview, "campaigns" | "sync">> {
+  const sources = await query<{ channel: string | null; direction: string | null; leads: string; replied: string; won: string }>(
+    `select channel, direction, count(*) as leads, count(last_reply_at) as replied,
+       count(*) filter (where stage = 'dobijen') as won
+     from sales_leads group by channel, direction order by count(*) desc`,
+  );
   const [stages, clients, rentals, expiring, recent] = await Promise.all([
     query<{ stage: string; n: string }>("select stage, count(*) as n from sales_leads group by stage"),
     query<{ n: string }>("select count(*) as n from sales_clients"),
@@ -424,6 +433,13 @@ export async function overviewNumbers(): Promise<Omit<Overview, "campaigns" | "s
   }
   return {
     stageCounts,
+    sources: sources.map((r) => ({
+      channel: r.channel,
+      direction: r.direction,
+      leads: Number(r.leads),
+      replied: Number(r.replied),
+      won: Number(r.won),
+    })),
     leadsTotal,
     clientsTotal: Number(clients[0]?.n ?? 0),
     rentalsActive: Number(rentals[0]?.n ?? 0),
@@ -450,23 +466,74 @@ function toOffer(r: Row): LeadOffer {
     createdBy: s(r.created_by),
     createdAt: iso(r.created_at) ?? "",
     sentAt: iso(r.sent_at),
+    status: s(r.status) as LeadOffer["status"],
+    viewCount: Number(r.view_count ?? 0),
+    lastViewedAt: iso(r.last_viewed_at),
+    decidedAt: iso(r.decided_at),
+    lostReason: s(r.lost_reason),
+    leadId: (r.lead_id as string | null) ?? null,
+    leadName: [s(r.first_name), s(r.last_name)].filter(Boolean).join(" ") || s(r.email) || s(r.company_name),
+    companyName: s(r.company_name),
+    channel: (r.channel as string | null) ?? null,
+    direction: (r.direction as string | null) ?? null,
+    origin: s(r.origin) || "asistent",
+    fileName: (r.file_name as string | null) ?? null,
+    fileOnly: Boolean(r.file_only),
   };
 }
 
-const OFFER_COLUMNS = "id, token, offer_number, title, monthly_rate_eur, rate_suffix, created_by, created_at, sent_at";
+const OFFER_SELECT = `
+  select o.id, o.token, o.offer_number, o.title, o.monthly_rate_eur, o.rate_suffix, o.created_by, o.created_at, o.sent_at,
+    o.status, o.view_count, o.last_viewed_at, o.decided_at, o.lost_reason, o.lead_id, o.origin, o.file_name, o.file_only,
+    l.first_name, l.last_name, l.email, l.company_name, l.channel, l.direction
+  from sales_offers o left join sales_leads l on l.id = o.lead_id`;
 
-export async function listLeadOffers(leadId: string): Promise<LeadOffer[]> {
-  const rows = await query(`select ${OFFER_COLUMNS} from sales_offers where lead_id = $1 order by created_at desc limit 50`, [leadId]);
-  return rows.map(toOffer);
+export async function listOffers(): Promise<LeadOffer[]> {
+  return (await query(`${OFFER_SELECT} order by o.created_at desc limit 2000`)).map(toOffer);
 }
 
-export async function getLeadOffer(leadId: string, offerId: string): Promise<LeadOffer | null> {
-  const rows = await query(`select ${OFFER_COLUMNS} from sales_offers where lead_id = $1 and id = $2`, [leadId, offerId]);
+export async function listLeadOffers(leadId: string): Promise<LeadOffer[]> {
+  return (await query(`${OFFER_SELECT} where o.lead_id = $1 order by o.created_at desc limit 50`, [leadId])).map(toOffer);
+}
+
+export async function getOffer(offerId: string): Promise<LeadOffer | null> {
+  const rows = await query(`${OFFER_SELECT} where o.id = $1`, [offerId]);
   return rows[0] ? toOffer(rows[0]) : null;
 }
 
+export async function getLeadOffer(leadId: string, offerId: string): Promise<LeadOffer | null> {
+  const offer = await getOffer(offerId);
+  return offer && offer.leadId === leadId ? offer : null;
+}
+
+/** The full stored offer, for turning an accepted offer into a rental. */
+export async function getOfferData(offerId: string): Promise<{ data: unknown; rentalId: string | null } | null> {
+  const rows = await query<{ data: unknown; rental_id: string | null }>("select data, rental_id from sales_offers where id = $1", [offerId]);
+  return rows[0] ? { data: rows[0].data, rentalId: rows[0].rental_id } : null;
+}
+
+export async function setOfferStatus(offerId: string, status: string, lostReason: string, rentalId?: string | null): Promise<void> {
+  await query(
+    `update sales_offers set status = $2, lost_reason = $3,
+       decided_at = case when $2 in ('prihvacena', 'odbijena') then now() else null end,
+       rental_id = coalesce($4, rental_id)
+     where id = $1`,
+    [offerId, status, lostReason, rentalId ?? null],
+  );
+}
+
+/** Counts a client opening the offer link. */
+export async function recordOfferView(token: string): Promise<void> {
+  await query(
+    `update sales_offers set view_count = view_count + 1, first_viewed_at = coalesce(first_viewed_at, now()), last_viewed_at = now()
+     where token = $1`,
+    [token],
+  );
+}
+
 export async function createOfferRow(o: {
-  leadId: string;
+  leadId: string | null;
+  origin?: string;
   token: string;
   offerNumber: string;
   title: string;
@@ -477,21 +544,65 @@ export async function createOfferRow(o: {
   createdBy: string;
 }): Promise<LeadOffer> {
   const rows = await query(
-    `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9) returning ${OFFER_COLUMNS}`,
-    [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy],
+    `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by, origin)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10) returning id`,
+    [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy, o.origin ?? "asistent"],
   );
-  return toOffer(rows[0]);
+  return (await getOffer(s(rows[0].id)))!;
 }
 
 export async function markOfferSent(offerId: string): Promise<void> {
-  await query("update sales_offers set sent_at = now() where id = $1", [offerId]);
+  await query(
+    "update sales_offers set sent_at = now(), status = case when status = 'nacrt' then 'poslata' else status end where id = $1",
+    [offerId],
+  );
 }
 
 /** The stored offer behind a public link, or null for an unknown token. */
-export async function getOfferByToken(token: string): Promise<{ data: unknown; photo: string | null } | null> {
-  const rows = await query<{ data: unknown; photo: string | null }>("select data, photo from sales_offers where token = $1", [token]);
+export async function getOfferByToken(
+  token: string,
+): Promise<{ data: unknown; photo: string | null; title: string; fileName: string | null; fileOnly: boolean } | null> {
+  const rows = await query("select data, photo, title, file_name, file_only from sales_offers where token = $1", [token]);
+  const r = rows[0];
+  return r
+    ? { data: r.data, photo: (r.photo as string | null) ?? null, title: s(r.title), fileName: (r.file_name as string | null) ?? null, fileOnly: Boolean(r.file_only) }
+    : null;
+}
+
+/** Everything the offer editor shows. */
+export async function getOfferContent(offerId: string): Promise<{ data: unknown; photo: string | null } | null> {
+  const rows = await query<{ data: unknown; photo: string | null }>("select data, photo from sales_offers where id = $1", [offerId]);
   return rows[0] ?? null;
+}
+
+/** Saves an edited offer. `photo` undefined keeps the stored photo, null removes it. */
+export async function updateOfferContent(
+  offerId: string,
+  o: { offerNumber: string; title: string; monthlyRateEur: number; rateSuffix: string; data: unknown; photo: string | null | undefined; fileOnly: boolean },
+): Promise<void> {
+  await query(
+    `update sales_offers set offer_number = $2, title = $3, monthly_rate_eur = $4, rate_suffix = $5, data = $6::jsonb,
+       photo = case when $7 then $8 else photo end, file_only = $9 and file_name is not null
+     where id = $1`,
+    [offerId, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo !== undefined, o.photo ?? null, o.fileOnly],
+  );
+}
+
+/** Attaches a ready-made file to an offer, or removes it with null. */
+export async function setOfferFile(offerId: string, file: { name: string; type: string; data: Buffer } | null): Promise<void> {
+  await query(
+    `update sales_offers set file_name = $2, file_type = $3, file_data = $4, file_only = file_only and $2::text is not null where id = $1`,
+    [offerId, file?.name ?? null, file?.type ?? null, file?.data ?? null],
+  );
+}
+
+export async function getOfferFile(where: { token: string } | { id: string }): Promise<{ name: string; type: string; data: Buffer } | null> {
+  const rows = await query<{ file_name: string | null; file_type: string | null; file_data: Buffer | null }>(
+    `select file_name, file_type, file_data from sales_offers where ${"token" in where ? "token" : "id"} = $1`,
+    ["token" in where ? where.token : where.id],
+  );
+  const r = rows[0];
+  return r?.file_name && r.file_data ? { name: r.file_name, type: r.file_type ?? "application/octet-stream", data: r.file_data } : null;
 }
 
 /* ---------- replies ---------- */
@@ -533,4 +644,14 @@ export async function leadsNeedingReplyText(limit: number): Promise<string[]> {
     [limit],
   );
   return rows.map((r) => r.id);
+}
+
+/** Leads that came in through lemlist are outbound; called after every pull and webhook event. */
+export async function fillLemlistSource(): Promise<void> {
+  await query(
+    `update sales_leads set
+       channel = case when lemlist_state like 'linkedin%' then 'lemlist_linkedin' else 'lemlist_email' end,
+       direction = 'outbound'
+     where channel is null and source = 'lemlist'`,
+  );
 }

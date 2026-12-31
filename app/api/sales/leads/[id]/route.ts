@@ -1,7 +1,7 @@
 import { BadRequest, emailOrNull, isUuid, jsonBody, salesApi, text } from "@/lib/sales/http";
 import { deleteLeadRow, getLead, listLeadActivities, updateLeadRow, type LeadPatch } from "@/lib/sales/store";
 import { pushLeadEdit } from "@/lib/sales/sync";
-import { isLeadStage } from "@/lib/sales/types";
+import { isLeadChannel, isLeadDirection, isLeadStage } from "@/lib/sales/types";
 
 export const maxDuration = 60;
 type Ctx = { params: Promise<{ id: string }> };
@@ -32,6 +32,8 @@ export async function PATCH(req: Request, { params }: Ctx) {
       linkedinUrl: text(body.linkedinUrl),
       notes: text(body.notes, 5000),
     };
+    if (body.channel !== undefined) patch.channel = isLeadChannel(body.channel) ? body.channel : null;
+    if (body.direction !== undefined) patch.direction = isLeadDirection(body.direction) ? body.direction : null;
     if (body.stage !== undefined) {
       if (!isLeadStage(body.stage)) throw new BadRequest("Nepoznat status.");
       patch.stage = body.stage;

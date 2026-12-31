@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CLIENT_KINDS,
+  LEAD_CHANNELS,
+  LEAD_DIRECTIONS,
   LEAD_STAGES,
+  channelLabel,
   RENTAL_STATUSES,
   RENTAL_TYPES,
   TIRE_SETS,
@@ -11,19 +14,22 @@ import {
   leadName,
   type Client,
   type Lead,
+  type LeadOffer,
   type Overview,
   type Rental,
 } from "@/lib/sales/types";
 import { deadlineText, isTracked, rentalDeadlines, urgency, type Deadline, type DeadlineKind } from "@/lib/sales/deadlines";
 import ClientDrawer from "./ClientDrawer";
 import LeadDrawer from "./LeadDrawer";
+import OffersTab from "./OffersTab";
 import RentalDrawer from "./RentalDrawer";
 import { LEVEL_TEXT, LEVEL_TONE, Badge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
 
-type Tab = "overview" | "leads" | "clients" | "rentals" | "deadlines";
+type Tab = "overview" | "leads" | "offers" | "clients" | "rentals" | "deadlines";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Pregled" },
   { id: "leads", label: "Leadovi" },
+  { id: "offers", label: "Ponude" },
   { id: "clients", label: "Klijenti" },
   { id: "rentals", label: "Najmovi" },
   { id: "deadlines", label: "Rokovi" },
@@ -68,6 +74,7 @@ export default function SalesPanel() {
   const [tab, setTab] = useState<Tab>("overview");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [offers, setOffers] = useState<LeadOffer[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [rentals, setRentals] = useState<Rental[]>([]);
   const [loadError, setLoadError] = useState<{ text: string; noDatabase: boolean } | null>(null);
@@ -79,17 +86,21 @@ export default function SalesPanel() {
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [campaignFilter, setCampaignFilter] = useState("");
+  const [channelFilter, setChannelFilter] = useState("");
+  const [directionFilter, setDirectionFilter] = useState("");
   const [repliedOnly, setRepliedOnly] = useState(false);
   const [rentalStatusFilter, setRentalStatusFilter] = useState("");
 
   const reload = useCallback(async () => {
     try {
-      const [o, l, c, r] = await Promise.all([
+      const [o, l, c, r, f] = await Promise.all([
         api<Overview>("/api/sales/overview"),
         api<{ leads: Lead[] }>("/api/sales/leads"),
         api<{ clients: Client[] }>("/api/sales/clients"),
         api<{ rentals: Rental[] }>("/api/sales/rentals"),
+        api<{ offers: LeadOffer[] }>("/api/sales/offers"),
       ]);
+      setOffers(f.offers);
       setOverview(o);
       setLeads(l.leads);
       setClients(c.clients);
@@ -111,6 +122,9 @@ export default function SalesPanel() {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setTab("leads");
       setOpen({ kind: "lead", id: leadId, offerId: params.get("offer") ?? undefined });
+      window.history.replaceState(null, "", "/sales");
+    } else if (params.get("tab") === "offers") {
+      setTab("offers");
       window.history.replaceState(null, "", "/sales");
     }
   }, []);
@@ -144,6 +158,8 @@ export default function SalesPanel() {
     (l) =>
       (!stageFilter || l.stage === stageFilter) &&
       (!campaignFilter || l.lemlistCampaignName === campaignFilter) &&
+      (!channelFilter || (l.channel ?? "none") === channelFilter) &&
+      (!directionFilter || l.direction === directionFilter) &&
       (!repliedOnly || l.lastReplyAt) &&
       matches(search, l.lastReplyText, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName, l.phone),
   );
@@ -214,6 +230,7 @@ export default function SalesPanel() {
               {t.label}
               {t.id === "leads" && ` (${leads.length})`}
               {t.id === "clients" && ` (${clients.length})`}
+              {t.id === "offers" && ` (${offers.length})`}
               {t.id === "rentals" && ` (${rentals.length})`}
               {t.id === "deadlines" && dueSoon.length > 0 && (
                 <span className="ml-1.5 rounded-full bg-danger px-1.5 py-0.5 text-xs text-white">{dueSoon.length}</span>
@@ -282,6 +299,59 @@ export default function SalesPanel() {
                 </div>
               </div>
 
+              <div className="rounded-box border border-line bg-white p-4">
+                <h3 className="mb-3 text-sm font-bold">Leadovi po izvoru</h3>
+                {overview.sources.length === 0 ? (
+                  <p className="text-sm text-ink-muted">Još nema leadova.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[520px] text-sm">
+                      <thead>
+                        <tr>
+                          <th className={th}>Izvor</th>
+                          <th className={th}>Smer</th>
+                          <th className={`${th} text-right`}>Leadova</th>
+                          <th className={`${th} text-right`}>Odgovorilo</th>
+                          <th className={`${th} text-right`}>Dobijeno</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.sources.map((row) => {
+                          const direction = LEAD_DIRECTIONS.find((d) => d.id === row.direction);
+                          const share = (n: number) => (row.leads ? ` (${Math.round((n / row.leads) * 100)}%)` : "");
+                          return (
+                            <tr
+                              key={`${row.channel}-${row.direction}`}
+                              className={rowClass}
+                              onClick={() => {
+                                setChannelFilter(row.channel ?? "none");
+                                setDirectionFilter(row.direction ?? "");
+                                setStageFilter("");
+                                setCampaignFilter("");
+                                setSearch("");
+                                setTab("leads");
+                              }}
+                            >
+                              <td className={td}>{channelLabel(row.channel)}</td>
+                              <td className={td}>{direction ? <Badge tone={direction.tone}>{direction.label}</Badge> : ""}</td>
+                              <td className={`${td} text-right font-semibold`}>{row.leads}</td>
+                              <td className={`${td} text-right`}>
+                                {row.replied}
+                                <span className="text-ink-muted">{share(row.replied)}</span>
+                              </td>
+                              <td className={`${td} text-right`}>
+                                {row.won}
+                                <span className="text-ink-muted">{share(row.won)}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="rounded-box border border-line bg-white p-4">
                   <div className="mb-3 flex items-center justify-between">
@@ -345,6 +415,28 @@ export default function SalesPanel() {
                     </option>
                   ))}
                 </select>
+                <select className={controlClass} value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} aria-label="Izvor">
+                  <option value="">Svi izvori</option>
+                  {LEAD_CHANNELS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                  <option value="none">Nepoznat izvor</option>
+                </select>
+                <select
+                  className={controlClass}
+                  value={directionFilter}
+                  onChange={(e) => setDirectionFilter(e.target.value)}
+                  aria-label="Smer"
+                >
+                  <option value="">Dolazni i odlazni</option>
+                  {LEAD_DIRECTIONS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
                 {campaignNames.length > 0 && (
                   <select
                     className={`${controlClass} max-w-56`}
@@ -382,13 +474,14 @@ export default function SalesPanel() {
                         <th className={th}>Lead</th>
                         <th className={th}>Firma</th>
                         <th className={th}>Status</th>
-                        <th className={th}>Kampanja</th>
+                        <th className={th}>Izvor</th>
                         <th className={th}>Poslednja aktivnost</th>
                       </tr>
                     </thead>
                     <tbody>
                       {shownLeads.slice(0, 500).map((l) => {
                         const stage = LEAD_STAGES.find((s) => s.id === l.stage);
+                        const direction = LEAD_DIRECTIONS.find((d) => d.id === l.direction);
                         return (
                           <tr key={l.id} className={rowClass} onClick={() => setOpen({ kind: "lead", id: l.id })}>
                             <td className={td}>
@@ -408,7 +501,15 @@ export default function SalesPanel() {
                               <Badge tone={stage?.tone}>{stage?.label ?? l.stage}</Badge>
                               {l.syncError && <div className="mt-1 text-xs text-warn">nije poslato u lemlist</div>}
                             </td>
-                            <td className={td}>{l.lemlistCampaignName ?? <span className="text-ink-muted">ručno dodat</span>}</td>
+                            <td className={td}>
+                              <span className={l.channel ? "" : "text-ink-muted"}>{channelLabel(l.channel)}</span>
+                              {direction && (
+                                <span className="ml-2">
+                                  <Badge tone={direction.tone}>{direction.label}</Badge>
+                                </span>
+                              )}
+                              {l.lemlistCampaignName && <div className="text-xs text-ink-muted">{l.lemlistCampaignName}</div>}
+                            </td>
                             <td className={td}>
                               {l.lastActivityType ? (
                                 <>
@@ -484,6 +585,18 @@ export default function SalesPanel() {
                 </div>
               )}
             </>
+          )}
+
+          {tab === "offers" && (
+            <OffersTab
+              offers={offers}
+              onChanged={() => void reload()}
+              onOpenLead={(id) => setOpen({ kind: "lead", id })}
+              onOpenRental={(id) => {
+                setTab("rentals");
+                setOpen({ kind: "rental", id });
+              }}
+            />
           )}
 
           {tab === "rentals" && (
