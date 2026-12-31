@@ -30,6 +30,37 @@ export const RENTAL_STATUSES = [
 export type RentalStatus = (typeof RENTAL_STATUSES)[number]["id"];
 export const isRentalStatus = (v: unknown): v is RentalStatus => RENTAL_STATUSES.some((s) => s.id === v);
 
+export const TIRE_SETS = [
+  { id: "", label: "Nije uneto" },
+  { id: "letnje", label: "Letnje" },
+  { id: "zimske", label: "Zimske" },
+  { id: "sve_sezone", label: "Za sve sezone" },
+] as const;
+export type TireSet = (typeof TIRE_SETS)[number]["id"];
+export const isTireSet = (v: unknown): v is TireSet => TIRE_SETS.some((s) => s.id === v);
+
+export const EVENT_KINDS = [
+  { id: "servis", label: "Servis", tone: "blue" },
+  { id: "registracija", label: "Registracija", tone: "violet" },
+  { id: "gume", label: "Zamena guma", tone: "amber" },
+  { id: "kasko", label: "Kasko", tone: "green" },
+  { id: "ostalo", label: "Ostalo", tone: "slate" },
+] as const;
+export type RentalEventKind = (typeof EVENT_KINDS)[number]["id"];
+export const isEventKind = (v: unknown): v is RentalEventKind => EVENT_KINDS.some((s) => s.id === v);
+
+/** One entry in a rental's log: a service done, a registration, a tyre change. */
+export interface RentalEvent {
+  id: string;
+  rentalId: string;
+  kind: RentalEventKind;
+  date: string;
+  km: number | null;
+  place: string;
+  costEur: number | null;
+  note: string;
+}
+
 export const CLIENT_KINDS = [
   { id: "pravno", label: "Pravno lice" },
   { id: "preduzetnik", label: "Preduzetnik" },
@@ -114,6 +145,24 @@ export interface Rental {
   offerNumber: string;
   contractNumber: string;
   notes: string;
+  /** Odometer at the last reading, and the day it was read. */
+  currentKm: number | null;
+  kmUpdatedOn: string | null;
+  registrationExpires: string | null;
+  kaskoExpires: string | null;
+  /** Where the car goes for service. */
+  servicePlace: string;
+  serviceIntervalKm: number | null;
+  serviceIntervalMonths: number | null;
+  lastServiceDate: string | null;
+  lastServiceKm: number | null;
+  /** The set currently on the car. */
+  tiresOn: TireSet;
+  /** Where the tyres get changed. */
+  tirePlace: string;
+  /** The tyre hotel keeping the other set, and what exactly is stored there. */
+  tireHotel: string;
+  tireStored: string;
   createdAt: string;
   updatedAt: string;
 }

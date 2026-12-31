@@ -106,6 +106,34 @@ create table if not exists sales_rentals (
 );
 create index if not exists sales_rentals_client_idx on sales_rentals (client_id);
 
+-- Vehicle follow-up for a rental: service, registration, tyres, insurance.
+alter table sales_rentals add column if not exists current_km integer;
+alter table sales_rentals add column if not exists km_updated_on date;
+alter table sales_rentals add column if not exists registration_expires date;
+alter table sales_rentals add column if not exists kasko_expires date;
+alter table sales_rentals add column if not exists service_place text not null default '';
+alter table sales_rentals add column if not exists service_interval_km integer;
+alter table sales_rentals add column if not exists service_interval_months integer;
+alter table sales_rentals add column if not exists last_service_date date;
+alter table sales_rentals add column if not exists last_service_km integer;
+alter table sales_rentals add column if not exists tires_on text not null default '';
+alter table sales_rentals add column if not exists tire_place text not null default '';
+alter table sales_rentals add column if not exists tire_hotel text not null default '';
+alter table sales_rentals add column if not exists tire_stored text not null default '';
+
+create table if not exists sales_rental_events (
+  id uuid primary key default gen_random_uuid(),
+  rental_id uuid not null references sales_rentals(id) on delete cascade,
+  kind text not null,
+  event_date date not null,
+  km integer,
+  place text not null default '',
+  cost_eur numeric(12,2),
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists sales_rental_events_rental_idx on sales_rental_events (rental_id, event_date desc);
+
 create table if not exists sales_state (
   key text primary key,
   value jsonb not null,

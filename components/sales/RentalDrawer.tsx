@@ -1,19 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { RENTAL_STATUSES, RENTAL_TYPES, type Client, type Rental } from "@/lib/sales/types";
-import { Drawer, ErrorNote, NotesField, SelectField, TextField, api, dangerButton, primaryButton } from "./ui";
+import { addMonths, deadlineText, rentalDeadlines } from "@/lib/sales/deadlines";
+import { RENTAL_STATUSES, RENTAL_TYPES, TIRE_SETS, type Client, type Rental, type TireSet } from "@/lib/sales/types";
+import RentalLog from "./RentalLog";
+import { Drawer, ErrorNote, LEVEL_TEXT, NotesField, SectionTitle, SelectField, TextField, api, dangerButton, fmtDate, primaryButton } from "./ui";
 
 const str = (n: number | null | undefined) => (n == null ? "" : String(n));
 
-/** Adds the term to the start date, the way a contract counts months. */
-function addMonths(start: string, months: number): string {
-  const [y, m, d] = start.split("-").map(Number);
-  const end = new Date(Date.UTC(y, m - 1 + months, d));
-  // A start on the 31st must not spill into the month after a shorter one.
-  if (end.getUTCDate() !== d) end.setUTCDate(0);
-  return end.toISOString().slice(0, 10);
-}
+const numOrNull = (v: string) => (v.trim() === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
 export default function RentalDrawer({
   rental,
@@ -46,6 +41,18 @@ export default function RentalDrawer({
     offerNumber: rental?.offerNumber ?? "",
     contractNumber: rental?.contractNumber ?? "",
     notes: rental?.notes ?? "",
+    currentKm: str(rental?.currentKm),
+    registrationExpires: rental?.registrationExpires ?? "",
+    kaskoExpires: rental?.kaskoExpires ?? "",
+    servicePlace: rental?.servicePlace ?? "",
+    serviceIntervalKm: str(rental?.serviceIntervalKm),
+    serviceIntervalMonths: str(rental?.serviceIntervalMonths),
+    lastServiceDate: rental?.lastServiceDate ?? "",
+    lastServiceKm: str(rental?.lastServiceKm),
+    tiresOn: (rental?.tiresOn ?? "") as TireSet,
+    tirePlace: rental?.tirePlace ?? "",
+    tireHotel: rental?.tireHotel ?? "",
+    tireStored: rental?.tireStored ?? "",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,8 +82,60 @@ export default function RentalDrawer({
     }
   }
 
+  /** A log entry changed the rental on the server; bring those fields into the open form. */
+  function fromLog(r: Rental) {
+    setForm((f) => ({
+      ...f,
+      currentKm: str(r.currentKm),
+      registrationExpires: r.registrationExpires ?? "",
+      kaskoExpires: r.kaskoExpires ?? "",
+      servicePlace: r.servicePlace,
+      lastServiceDate: r.lastServiceDate ?? "",
+      lastServiceKm: str(r.lastServiceKm),
+      tiresOn: r.tiresOn,
+    }));
+    onChanged();
+  }
+
+  // Deadlines follow what is typed, before saving.
+  const deadlines = rental
+    ? rentalDeadlines({
+        ...rental,
+        startDate: form.startDate || null,
+        endDate: form.endDate || null,
+        currentKm: numOrNull(form.currentKm),
+        registrationExpires: form.registrationExpires || null,
+        kaskoExpires: form.kaskoExpires || null,
+        serviceIntervalKm: numOrNull(form.serviceIntervalKm),
+        serviceIntervalMonths: numOrNull(form.serviceIntervalMonths),
+        lastServiceDate: form.lastServiceDate || null,
+        lastServiceKm: numOrNull(form.lastServiceKm),
+        tiresOn: form.tiresOn,
+      })
+    : [];
+
   return (
     <Drawer title={rental ? `Najam: ${rental.vehicle}` : "Novi najam"} onClose={onClose}>
+      {rental && (
+        <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div className="mb-2 text-xs font-semibold text-slate-500">Rokovi</div>
+          {deadlines.length === 0 ? (
+            <p className="text-sm text-slate-500">Popunite deo „Praćenje vozila“ ispod da bi se ovde pojavili rokovi.</p>
+          ) : (
+            <ul className="space-y-1 text-sm">
+              {deadlines.map((d) => (
+                <li key={d.kind} className="flex flex-wrap justify-between gap-x-3">
+                  <span>{d.action}</span>
+                  <span className={LEVEL_TEXT[d.level]}>
+                    {d.dueDate && `${fmtDate(d.dueDate)} `}
+                    <span className="font-normal">({deadlineText(d)})</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {!rental && (
           <SelectField
@@ -101,6 +160,23 @@ export default function RentalDrawer({
         <TextField label="Paket" value={form.packageName} onChange={set("packageName")} />
         <TextField label="Broj ponude" value={form.offerNumber} onChange={set("offerNumber")} />
         <TextField label="Broj ugovora" value={form.contractNumber} onChange={set("contractNumber")} />
+
+        <SectionTitle>Praćenje vozila</SectionTitle>
+        <TextField label="Trenutna kilometraža" type="number" value={form.currentKm} onChange={set("currentKm")} />
+        <TextField label="Registracija ističe" type="date" value={form.registrationExpires} onChange={set("registrationExpires")} />
+        <TextField label="Kasko ističe" type="date" value={form.kaskoExpires} onChange={set("kaskoExpires")} />
+        <TextField label="Servis (gde se vozi)" value={form.servicePlace} onChange={set("servicePlace")} placeholder="naziv i adresa servisa" />
+        <TextField label="Servis na svakih (km)" type="number" value={form.serviceIntervalKm} onChange={set("serviceIntervalKm")} />
+        <TextField label="Servis na svakih (meseci)" type="number" value={form.serviceIntervalMonths} onChange={set("serviceIntervalMonths")} />
+        <TextField label="Poslednji servis (datum)" type="date" value={form.lastServiceDate} onChange={set("lastServiceDate")} />
+        <TextField label="Poslednji servis (km)" type="number" value={form.lastServiceKm} onChange={set("lastServiceKm")} />
+
+        <SectionTitle>Gume</SectionTitle>
+        <SelectField label="Trenutno na vozilu" value={form.tiresOn} onChange={set("tiresOn")} options={TIRE_SETS} />
+        <TextField label="Vulkanizer (gde se menjaju)" value={form.tirePlace} onChange={set("tirePlace")} />
+        <TextField label="Hotel za gume" value={form.tireHotel} onChange={set("tireHotel")} placeholder="naziv i lokacija" />
+        <TextField label="Šta stoji u hotelu" value={form.tireStored} onChange={set("tireStored")} placeholder="npr. zimske Michelin 205/55 R16" />
+
         <NotesField value={form.notes} onChange={set("notes")} />
       </div>
       <ErrorNote text={error} />
@@ -124,6 +200,7 @@ export default function RentalDrawer({
           </button>
         )}
       </div>
+      {rental && <RentalLog rental={rental} onRental={fromLog} />}
     </Drawer>
   );
 }
