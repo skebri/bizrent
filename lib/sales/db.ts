@@ -228,11 +228,18 @@ function ensureSchema(): Promise<void> {
       // The advisory lock keeps two cold starts from racing on "create table if not exists".
       .connect()
       .then(async (client) => {
+        // One transaction with a transaction-level lock: a pooled connection (Neon's pooler hands out a different
+        // backend per transaction) can strand a session-level lock, and every later cold start then waits on it forever.
         try {
-          await client.query("select pg_advisory_lock(7241126)");
+          await client.query("begin");
+          await client.query("set local lock_timeout = '20s'");
+          await client.query("select pg_advisory_xact_lock(7241127)");
           await client.query(SCHEMA);
+          await client.query("commit");
+        } catch (err) {
+          await client.query("rollback").catch(() => {});
+          throw err;
         } finally {
-          await client.query("select pg_advisory_unlock(7241126)").catch(() => {});
           client.release();
         }
       })
