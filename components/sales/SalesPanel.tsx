@@ -6,6 +6,7 @@ import {
   LEAD_STAGES,
   RENTAL_STATUSES,
   RENTAL_TYPES,
+  TIRE_SETS,
   activityLabel,
   leadName,
   type Client,
@@ -13,18 +14,44 @@ import {
   type Overview,
   type Rental,
 } from "@/lib/sales/types";
+import { deadlineText, isTracked, rentalDeadlines, urgency, type Deadline, type DeadlineKind } from "@/lib/sales/deadlines";
 import ClientDrawer from "./ClientDrawer";
 import LeadDrawer from "./LeadDrawer";
 import RentalDrawer from "./RentalDrawer";
-import { Badge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
+import { LEVEL_TEXT, LEVEL_TONE, Badge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
 
-type Tab = "overview" | "leads" | "clients" | "rentals";
+type Tab = "overview" | "leads" | "clients" | "rentals" | "deadlines";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Pregled" },
   { id: "leads", label: "Leadovi" },
   { id: "clients", label: "Klijenti" },
   { id: "rentals", label: "Najmovi" },
+  { id: "deadlines", label: "Rokovi" },
 ];
+
+const DEADLINE_COLUMNS: { kind: DeadlineKind; label: string }[] = [
+  { kind: "servis", label: "Servis" },
+  { kind: "registracija", label: "Registracija" },
+  { kind: "gume", label: "Gume" },
+  { kind: "kasko", label: "Kasko" },
+  { kind: "ugovor", label: "Kraj ugovora" },
+];
+
+function DeadlineCell({ deadline, detail }: { deadline?: Deadline; detail?: string }) {
+  return (
+    <td className={td}>
+      {deadline ? (
+        <div className={LEVEL_TEXT[deadline.level]}>
+          {deadline.dueDate ? fmtDate(deadline.dueDate) : deadlineText(deadline)}
+          {deadline.dueDate && <div className="text-xs font-normal">{deadlineText(deadline)}</div>}
+        </div>
+      ) : (
+        <span className="text-slate-400">nije uneto</span>
+      )}
+      {detail && <div className="mt-0.5 text-xs text-slate-500">{detail}</div>}
+    </td>
+  );
+}
 
 type Open =
   | { kind: "lead"; id: string | null }
@@ -112,6 +139,23 @@ export default function SalesPanel() {
       matches(search, r.vehicle, r.clientName, r.plate, r.contractNumber, r.offerNumber),
   );
 
+  // One row per tracked rental, most urgent first.
+  const tracked = useMemo(
+    () =>
+      rentals
+        .filter(isTracked)
+        .map((r) => {
+          const deadlines = rentalDeadlines(r);
+          return { rental: r, deadlines, worst: Math.min(1e9, ...deadlines.map(urgency)) };
+        })
+        .sort((a, b) => a.worst - b.worst),
+    [rentals],
+  );
+  const dueSoon = tracked
+    .flatMap((t) => t.deadlines.filter((d) => d.level !== "ok").map((d) => ({ ...d, rental: t.rental })))
+    .sort((a, b) => urgency(a) - urgency(b));
+  const shownTracked = tracked.filter((t) => matches(search, t.rental.vehicle, t.rental.clientName, t.rental.plate));
+
   if (!loaded) return <div className="p-8 text-center text-sm text-slate-500">Učitavam…</div>;
   if (loadError && !overview) {
     return (
@@ -156,6 +200,9 @@ export default function SalesPanel() {
               {t.id === "leads" && ` (${leads.length})`}
               {t.id === "clients" && ` (${clients.length})`}
               {t.id === "rentals" && ` (${rentals.length})`}
+              {t.id === "deadlines" && dueSoon.length > 0 && (
+                <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs text-white">{dueSoon.length}</span>
+              )}
             </button>
           ))}
         </div>
@@ -222,15 +269,21 @@ export default function SalesPanel() {
 
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
-                  <h3 className="mb-3 text-sm font-bold">Najmovi koji ističu u narednih 60 dana</h3>
-                  {overview.expiring.length === 0 ? (
-                    <p className="text-sm text-slate-500">Nema najmova koji uskoro ističu.</p>
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-sm font-bold">Rokovi koji kasne ili stižu uskoro</h3>
+                    <button className="text-xs font-semibold text-slate-500 hover:underline" onClick={() => setTab("deadlines")}>
+                      Svi rokovi
+                    </button>
+                  </div>
+                  {dueSoon.length === 0 ? (
+                    <p className="text-sm text-slate-500">Nema rokova u narednih 60 dana.</p>
                   ) : (
                     <ul className="space-y-2 text-sm">
-                      {overview.expiring.map((r) => (
-                        <li key={r.id}>
-                          <button className="w-full text-left hover:underline" onClick={() => setOpen({ kind: "rental", id: r.id })}>
-                            <b>{fmtDate(r.endDate)}</b> · {r.vehicle} · {r.clientName}
+                      {dueSoon.slice(0, 12).map((d) => (
+                        <li key={`${d.rental.id}-${d.kind}`}>
+                          <button className="w-full text-left hover:underline" onClick={() => setOpen({ kind: "rental", id: d.rental.id })}>
+                            <Badge tone={LEVEL_TONE[d.level]}>{deadlineText(d)}</Badge> <b>{d.action}</b> · {d.rental.vehicle}
+                            {d.rental.plate && ` (${d.rental.plate})`} · {d.rental.clientName}
                           </button>
                         </li>
                       ))}
@@ -478,6 +531,79 @@ export default function SalesPanel() {
                           </tr>
                         );
                       })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "deadlines" && (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                {searchBox("Pretraga: vozilo, klijent, tablice")}
+                <span className="ml-auto text-xs text-slate-500">
+                  <span className="font-semibold text-red-700">crveno</span> kasni ·{" "}
+                  <span className="font-semibold text-amber-700">narandžasto</span> u narednih 60 dana ili 2.000 km
+                </span>
+              </div>
+              {shownTracked.length === 0 ? (
+                <Empty>
+                  {tracked.length === 0
+                    ? "Nema aktivnih najmova. Rokovi se prate za najmove u statusu „Aktivan“ ili „U pripremi“."
+                    : "Nijedan najam ne odgovara pretrazi."}
+                </Empty>
+              ) : (
+                <div className={tableWrap}>
+                  <table className="w-full min-w-[980px]">
+                    <thead>
+                      <tr>
+                        <th className={th}>Vozilo</th>
+                        <th className={th}>Kilometraža</th>
+                        {DEADLINE_COLUMNS.map((c) => (
+                          <th key={c.kind} className={th}>
+                            {c.label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownTracked.map(({ rental: r, deadlines }) => (
+                        <tr key={r.id} className={rowClass} onClick={() => setOpen({ kind: "rental", id: r.id })}>
+                          <td className={td}>
+                            <div className="font-semibold">{r.vehicle}</div>
+                            <div className="text-xs text-slate-500">{[r.plate, r.clientName].filter(Boolean).join(" · ")}</div>
+                          </td>
+                          <td className={td}>
+                            {r.currentKm != null ? (
+                              <>
+                                {r.currentKm.toLocaleString("sr-RS")} km
+                                {r.kmUpdatedOn && <div className="text-xs text-slate-500">očitano {fmtDate(r.kmUpdatedOn)}</div>}
+                              </>
+                            ) : (
+                              <span className="text-slate-400">nije uneto</span>
+                            )}
+                          </td>
+                          {DEADLINE_COLUMNS.map((c) => (
+                            <DeadlineCell
+                              key={c.kind}
+                              deadline={deadlines.find((d) => d.kind === c.kind)}
+                              detail={
+                                c.kind === "servis"
+                                  ? r.servicePlace
+                                  : c.kind === "gume"
+                                    ? [
+                                        TIRE_SETS.find((t) => t.id === r.tiresOn && t.id)?.label.toLowerCase().concat(" na vozilu"),
+                                        r.tireHotel && `hotel: ${r.tireHotel}${r.tireStored ? ` (${r.tireStored})` : ""}`,
+                                      ]
+                                        .filter(Boolean)
+                                        .join(" · ")
+                                    : undefined
+                              }
+                            />
+                          ))}
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>

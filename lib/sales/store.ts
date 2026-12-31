@@ -1,5 +1,5 @@
 import { query } from "./db";
-import type { Client, Lead, LeadActivity, LeadStage, Overview, Rental } from "./types";
+import type { Client, Lead, LeadActivity, LeadStage, Overview, Rental, RentalEvent } from "./types";
 import { LEAD_STAGES } from "./types";
 
 type Row = Record<string, unknown>;
@@ -82,7 +82,10 @@ function toClient(r: Row): Client {
 
 // Dates are cast to text so they never shift by a day through time zone conversion.
 const RENTAL_SELECT = `
-  select r.*, r.start_date::text as start_day, r.end_date::text as end_day, c.name as client_name
+  select r.*, r.start_date::text as start_day, r.end_date::text as end_day,
+    r.km_updated_on::text as km_day, r.registration_expires::text as registration_day,
+    r.kasko_expires::text as kasko_day, r.last_service_date::text as last_service_day,
+    c.name as client_name
   from sales_rentals r join sales_clients c on c.id = r.client_id`;
 
 function toRental(r: Row): Rental {
@@ -105,6 +108,19 @@ function toRental(r: Row): Rental {
     offerNumber: s(r.offer_number),
     contractNumber: s(r.contract_number),
     notes: s(r.notes),
+    currentKm: num(r.current_km),
+    kmUpdatedOn: day(r.km_day),
+    registrationExpires: day(r.registration_day),
+    kaskoExpires: day(r.kasko_day),
+    servicePlace: s(r.service_place),
+    serviceIntervalKm: num(r.service_interval_km),
+    serviceIntervalMonths: num(r.service_interval_months),
+    lastServiceDate: day(r.last_service_day),
+    lastServiceKm: num(r.last_service_km),
+    tiresOn: s(r.tires_on) as Rental["tiresOn"],
+    tirePlace: s(r.tire_place),
+    tireHotel: s(r.tire_hotel),
+    tireStored: s(r.tire_stored),
     createdAt: iso(r.created_at) ?? "",
     updatedAt: iso(r.updated_at) ?? "",
   };
@@ -266,6 +282,19 @@ const RENTAL_COLUMNS = {
   offerNumber: "offer_number",
   contractNumber: "contract_number",
   notes: "notes",
+  currentKm: "current_km",
+  kmUpdatedOn: "km_updated_on",
+  registrationExpires: "registration_expires",
+  kaskoExpires: "kasko_expires",
+  servicePlace: "service_place",
+  serviceIntervalKm: "service_interval_km",
+  serviceIntervalMonths: "service_interval_months",
+  lastServiceDate: "last_service_date",
+  lastServiceKm: "last_service_km",
+  tiresOn: "tires_on",
+  tirePlace: "tire_place",
+  tireHotel: "tire_hotel",
+  tireStored: "tire_stored",
 };
 export type RentalPatch = Partial<Record<keyof typeof RENTAL_COLUMNS, unknown>>;
 
@@ -289,6 +318,81 @@ export async function updateRentalRow(id: string, patch: RentalPatch): Promise<R
 
 export async function deleteRentalRow(id: string): Promise<void> {
   await query("delete from sales_rentals where id = $1", [id]);
+}
+
+/* ---------- rental log ---------- */
+
+function toEvent(r: Row): RentalEvent {
+  return {
+    id: s(r.id),
+    rentalId: s(r.rental_id),
+    kind: s(r.kind) as RentalEvent["kind"],
+    date: day(r.event_day) ?? "",
+    km: num(r.km),
+    place: s(r.place),
+    costEur: num(r.cost_eur),
+    note: s(r.note),
+  };
+}
+
+export async function listRentalEvents(rentalId: string): Promise<RentalEvent[]> {
+  const rows = await query(
+    `select e.*, e.event_date::text as event_day from sales_rental_events e
+     where e.rental_id = $1 order by e.event_date desc, e.created_at desc limit 500`,
+    [rentalId],
+  );
+  return rows.map(toEvent);
+}
+
+export interface NewRentalEvent {
+  kind: RentalEvent["kind"];
+  date: string;
+  km: number | null;
+  place: string;
+  costEur: number | null;
+  note: string;
+  /** Registration or kasko: the new expiry date. */
+  validUntil?: string | null;
+  /** Tyre change: the set that is on the car now. */
+  tiresOn?: Rental["tiresOn"];
+}
+
+/** Logs an event and carries what it says over to the rental, so deadlines move on by themselves. */
+export async function createRentalEvent(rentalId: string, e: NewRentalEvent): Promise<void> {
+  await query(
+    `insert into sales_rental_events (rental_id, kind, event_date, km, place, cost_eur, note)
+     values ($1, $2, $3, $4, $5, $6, $7)`,
+    [rentalId, e.kind, e.date, e.km, e.place, e.costEur, e.note],
+  );
+  if (e.km != null) {
+    await query(
+      `update sales_rentals set current_km = $2, km_updated_on = $3::date, updated_at = now()
+       where id = $1 and (current_km is null or current_km < $2)`,
+      [rentalId, e.km, e.date],
+    );
+  }
+  if (e.kind === "servis") {
+    // An older service entered after the fact must not move the last service back.
+    await query(
+      `update sales_rentals set last_service_date = $2::date, last_service_km = coalesce($3, last_service_km),
+         service_place = case when $4 <> '' and service_place = '' then $4 else service_place end, updated_at = now()
+       where id = $1 and (last_service_date is null or last_service_date <= $2::date)`,
+      [rentalId, e.date, e.km, e.place],
+    );
+  }
+  if (e.kind === "registracija" && e.validUntil) {
+    await query("update sales_rentals set registration_expires = $2::date, updated_at = now() where id = $1", [rentalId, e.validUntil]);
+  }
+  if (e.kind === "kasko" && e.validUntil) {
+    await query("update sales_rentals set kasko_expires = $2::date, updated_at = now() where id = $1", [rentalId, e.validUntil]);
+  }
+  if (e.kind === "gume" && e.tiresOn) {
+    await query("update sales_rentals set tires_on = $2, updated_at = now() where id = $1", [rentalId, e.tiresOn]);
+  }
+}
+
+export async function deleteRentalEvent(rentalId: string, eventId: string): Promise<void> {
+  await query("delete from sales_rental_events where id = $1 and rental_id = $2", [eventId, rentalId]);
 }
 
 /* ---------- overview ---------- */

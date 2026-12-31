@@ -164,3 +164,15 @@ export const th = "px-3 py-2 text-left text-xs font-semibold uppercase tracking-
 export const td = "px-3 py-2.5 align-top text-sm";
 export const tableWrap = "overflow-x-auto rounded-xl border border-slate-200 bg-white";
 export const rowClass = "cursor-pointer border-t border-slate-100 hover:bg-slate-50";
+
+/** Text colour for a deadline: red when overdue, amber when close. */
+export const LEVEL_TEXT: Record<string, string> = {
+  overdue: "text-red-700 font-semibold",
+  soon: "text-amber-700 font-semibold",
+  ok: "text-slate-700",
+};
+export const LEVEL_TONE: Record<string, string> = { overdue: "red", soon: "amber", ok: "slate" };
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return <h3 className="mb-1 mt-3 border-t border-slate-200 pt-4 text-sm font-bold sm:col-span-2">{children}</h3>;
+}
