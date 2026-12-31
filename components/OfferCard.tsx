@@ -151,6 +151,7 @@ export default function OfferCard({
   leadName,
   documentPhoto,
   onPhoto,
+  initialPhoto,
 }: {
   offer: Offer;
   printable: boolean;
@@ -161,9 +162,11 @@ export default function OfferCard({
   documentPhoto?: string | null;
   /** Tells the chat which photo this card ended up with, for saving several offers at once. */
   onPhoto?: (photo: string | null) => void;
+  /** The photo stored with the offer, after it was changed in the editor. */
+  initialPhoto?: string | null;
 }) {
   const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo" | "save-error">("idle");
-  const [chosenPhoto, setPhoto] = useState<string | null>(null);
+  const [chosenPhoto, setPhoto] = useState<string | null>(initialPhoto ?? null);
   const photo = chosenPhoto ?? (offer.car.imageUrl ? null : (documentPhoto ?? null));
   const photoRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
