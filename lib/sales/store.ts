@@ -1,0 +1,332 @@
+import { query } from "./db";
+import type { Client, Lead, LeadActivity, LeadStage, Overview, Rental } from "./types";
+import { LEAD_STAGES } from "./types";
+
+type Row = Record<string, unknown>;
+const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : typeof v === "string" ? v : null);
+const day = (v: unknown): string | null => (typeof v === "string" ? v.slice(0, 10) : null);
+const num = (v: unknown): number | null => (v == null ? null : Number(v));
+const s = (v: unknown): string => (typeof v === "string" ? v : "");
+
+const LEAD_SELECT = `
+  select l.*, c.name as client_name
+  from sales_leads l left join sales_clients c on c.id = l.client_id`;
+
+function toLead(r: Row): Lead {
+  return {
+    id: s(r.id),
+    email: (r.email as string | null) ?? null,
+    firstName: s(r.first_name),
+    lastName: s(r.last_name),
+    companyName: s(r.company_name),
+    jobTitle: s(r.job_title),
+    phone: s(r.phone),
+    linkedinUrl: s(r.linkedin_url),
+    source: r.source === "lemlist" ? "lemlist" : "manual",
+    stage: s(r.stage) as LeadStage,
+    stageManual: r.stage_manual === true,
+    notes: s(r.notes),
+    clientId: (r.client_id as string | null) ?? null,
+    clientName: (r.client_name as string | null) ?? null,
+    lemlistLeadId: (r.lemlist_lead_id as string | null) ?? null,
+    lemlistCampaignId: (r.lemlist_campaign_id as string | null) ?? null,
+    lemlistCampaignName: (r.lemlist_campaign_name as string | null) ?? null,
+    lemlistState: (r.lemlist_state as string | null) ?? null,
+    emailStatus: (r.email_status as string | null) ?? null,
+    lastActivityAt: iso(r.last_activity_at),
+    lastActivityType: (r.last_activity_type as string | null) ?? null,
+    syncError: (r.sync_error as string | null) ?? null,
+    createdAt: iso(r.created_at) ?? "",
+    updatedAt: iso(r.updated_at) ?? "",
+  };
+}
+
+function toActivity(r: Row): LeadActivity {
+  return {
+    id: s(r.id),
+    type: s(r.type),
+    createdAt: iso(r.created_at) ?? "",
+    campaignName: (r.campaign_name as string | null) ?? null,
+    subject: (r.subject as string | null) ?? null,
+  };
+}
+
+const CLIENT_SELECT = `
+  select c.*,
+    (select l.id from sales_leads l where l.client_id = c.id order by l.created_at limit 1) as lead_id,
+    (select count(*) from sales_rentals r where r.client_id = c.id) as total_rentals,
+    (select count(*) from sales_rentals r where r.client_id = c.id and r.status = 'aktivan') as active_rentals,
+    (select coalesce(sum(r.monthly_rate_eur), 0) from sales_rentals r where r.client_id = c.id and r.status = 'aktivan') as monthly_eur
+  from sales_clients c`;
+
+function toClient(r: Row): Client {
+  return {
+    id: s(r.id),
+    kind: s(r.kind) as Client["kind"],
+    name: s(r.name),
+    pib: s(r.pib),
+    mb: s(r.mb),
+    contactPerson: s(r.contact_person),
+    email: s(r.email),
+    phone: s(r.phone),
+    address: s(r.address),
+    notes: s(r.notes),
+    leadId: (r.lead_id as string | null) ?? null,
+    activeRentals: Number(r.active_rentals ?? 0),
+    totalRentals: Number(r.total_rentals ?? 0),
+    monthlyEur: Number(r.monthly_eur ?? 0),
+    createdAt: iso(r.created_at) ?? "",
+    updatedAt: iso(r.updated_at) ?? "",
+  };
+}
+
+// Dates are cast to text so they never shift by a day through time zone conversion.
+const RENTAL_SELECT = `
+  select r.*, r.start_date::text as start_day, r.end_date::text as end_day, c.name as client_name
+  from sales_rentals r join sales_clients c on c.id = r.client_id`;
+
+function toRental(r: Row): Rental {
+  return {
+    id: s(r.id),
+    clientId: s(r.client_id),
+    clientName: s(r.client_name),
+    rentalType: s(r.rental_type) as Rental["rentalType"],
+    status: s(r.status) as Rental["status"],
+    vehicle: s(r.vehicle),
+    plate: s(r.plate),
+    vin: s(r.vin),
+    startDate: day(r.start_day),
+    endDate: day(r.end_day),
+    termMonths: num(r.term_months),
+    monthlyRateEur: num(r.monthly_rate_eur),
+    depositEur: num(r.deposit_eur),
+    contractedKm: num(r.contracted_km),
+    packageName: s(r.package_name),
+    offerNumber: s(r.offer_number),
+    contractNumber: s(r.contract_number),
+    notes: s(r.notes),
+    createdAt: iso(r.created_at) ?? "",
+    updatedAt: iso(r.updated_at) ?? "",
+  };
+}
+
+/** Builds "col = $n" pairs from a camelCase patch, keeping only known columns. */
+function assignments(patch: Row, columns: Record<string, string>, start = 1) {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  for (const [key, column] of Object.entries(columns)) {
+    if (patch[key] === undefined) continue;
+    values.push(patch[key]);
+    sets.push(`${column} = $${start + values.length - 1}`);
+  }
+  return { sets, values };
+}
+
+/* ---------- leads ---------- */
+
+export async function listLeads(): Promise<Lead[]> {
+  const rows = await query(`${LEAD_SELECT} order by coalesce(l.last_activity_at, l.created_at) desc limit 5000`);
+  return rows.map(toLead);
+}
+
+export async function getLead(id: string): Promise<Lead | null> {
+  const rows = await query(`${LEAD_SELECT} where l.id = $1`, [id]);
+  return rows[0] ? toLead(rows[0]) : null;
+}
+
+export async function listLeadActivities(leadId: string): Promise<LeadActivity[]> {
+  const rows = await query(
+    "select * from sales_activities where lead_id = $1 order by created_at desc limit 200",
+    [leadId],
+  );
+  return rows.map(toActivity);
+}
+
+const LEAD_COLUMNS = {
+  email: "email",
+  firstName: "first_name",
+  lastName: "last_name",
+  companyName: "company_name",
+  jobTitle: "job_title",
+  phone: "phone",
+  linkedinUrl: "linkedin_url",
+  stage: "stage",
+  stageManual: "stage_manual",
+  notes: "notes",
+  clientId: "client_id",
+  source: "source",
+  lemlistLeadId: "lemlist_lead_id",
+  lemlistContactId: "lemlist_contact_id",
+  lemlistCampaignId: "lemlist_campaign_id",
+  lemlistCampaignName: "lemlist_campaign_name",
+  syncError: "sync_error",
+};
+export type LeadPatch = Partial<Record<keyof typeof LEAD_COLUMNS, unknown>>;
+
+export async function createLeadRow(data: LeadPatch): Promise<Lead> {
+  const { values } = assignments(data, LEAD_COLUMNS);
+  const columns = Object.entries(LEAD_COLUMNS)
+    .filter(([key]) => data[key as keyof LeadPatch] !== undefined)
+    .map(([, column]) => column);
+  const rows = await query<{ id: string }>(
+    columns.length
+      ? `insert into sales_leads (${columns.join(", ")}) values (${columns.map((_, i) => `$${i + 1}`).join(", ")}) returning id`
+      : "insert into sales_leads default values returning id",
+    values,
+  );
+  return (await getLead(rows[0].id))!;
+}
+
+export async function updateLeadRow(id: string, patch: LeadPatch): Promise<Lead | null> {
+  const { sets, values } = assignments(patch, LEAD_COLUMNS, 2);
+  if (sets.length) {
+    await query(`update sales_leads set ${sets.join(", ")}, updated_at = now() where id = $1`, [id, ...values]);
+  }
+  return getLead(id);
+}
+
+export async function deleteLeadRow(id: string): Promise<void> {
+  await query("delete from sales_leads where id = $1", [id]);
+}
+
+/* ---------- clients ---------- */
+
+export async function listClients(): Promise<Client[]> {
+  return (await query(`${CLIENT_SELECT} order by c.name limit 5000`)).map(toClient);
+}
+
+export async function getClient(id: string): Promise<Client | null> {
+  const rows = await query(`${CLIENT_SELECT} where c.id = $1`, [id]);
+  return rows[0] ? toClient(rows[0]) : null;
+}
+
+const CLIENT_COLUMNS = {
+  kind: "kind",
+  name: "name",
+  pib: "pib",
+  mb: "mb",
+  contactPerson: "contact_person",
+  email: "email",
+  phone: "phone",
+  address: "address",
+  notes: "notes",
+};
+export type ClientPatch = Partial<Record<keyof typeof CLIENT_COLUMNS, unknown>>;
+
+export async function createClientRow(data: ClientPatch): Promise<Client> {
+  const columns = Object.entries(CLIENT_COLUMNS).filter(([key]) => data[key as keyof ClientPatch] !== undefined);
+  const rows = await query<{ id: string }>(
+    `insert into sales_clients (${columns.map(([, c]) => c).join(", ")})
+     values (${columns.map((_, i) => `$${i + 1}`).join(", ")}) returning id`,
+    columns.map(([key]) => data[key as keyof ClientPatch]),
+  );
+  return (await getClient(rows[0].id))!;
+}
+
+export async function updateClientRow(id: string, patch: ClientPatch): Promise<Client | null> {
+  const { sets, values } = assignments(patch, CLIENT_COLUMNS, 2);
+  if (sets.length) {
+    await query(`update sales_clients set ${sets.join(", ")}, updated_at = now() where id = $1`, [id, ...values]);
+  }
+  return getClient(id);
+}
+
+export async function deleteClientRow(id: string): Promise<void> {
+  await query("delete from sales_clients where id = $1", [id]);
+}
+
+/* ---------- rentals ---------- */
+
+export async function listRentals(clientId?: string): Promise<Rental[]> {
+  const rows = clientId
+    ? await query(`${RENTAL_SELECT} where r.client_id = $1 order by r.start_date desc nulls first, r.created_at desc`, [clientId])
+    : await query(`${RENTAL_SELECT} order by r.start_date desc nulls first, r.created_at desc limit 5000`);
+  return rows.map(toRental);
+}
+
+export async function getRental(id: string): Promise<Rental | null> {
+  const rows = await query(`${RENTAL_SELECT} where r.id = $1`, [id]);
+  return rows[0] ? toRental(rows[0]) : null;
+}
+
+const RENTAL_COLUMNS = {
+  clientId: "client_id",
+  rentalType: "rental_type",
+  status: "status",
+  vehicle: "vehicle",
+  plate: "plate",
+  vin: "vin",
+  startDate: "start_date",
+  endDate: "end_date",
+  termMonths: "term_months",
+  monthlyRateEur: "monthly_rate_eur",
+  depositEur: "deposit_eur",
+  contractedKm: "contracted_km",
+  packageName: "package_name",
+  offerNumber: "offer_number",
+  contractNumber: "contract_number",
+  notes: "notes",
+};
+export type RentalPatch = Partial<Record<keyof typeof RENTAL_COLUMNS, unknown>>;
+
+export async function createRentalRow(data: RentalPatch): Promise<Rental> {
+  const columns = Object.entries(RENTAL_COLUMNS).filter(([key]) => data[key as keyof RentalPatch] !== undefined);
+  const rows = await query<{ id: string }>(
+    `insert into sales_rentals (${columns.map(([, c]) => c).join(", ")})
+     values (${columns.map((_, i) => `$${i + 1}`).join(", ")}) returning id`,
+    columns.map(([key]) => data[key as keyof RentalPatch]),
+  );
+  return (await getRental(rows[0].id))!;
+}
+
+export async function updateRentalRow(id: string, patch: RentalPatch): Promise<Rental | null> {
+  const { sets, values } = assignments(patch, RENTAL_COLUMNS, 2);
+  if (sets.length) {
+    await query(`update sales_rentals set ${sets.join(", ")}, updated_at = now() where id = $1`, [id, ...values]);
+  }
+  return getRental(id);
+}
+
+export async function deleteRentalRow(id: string): Promise<void> {
+  await query("delete from sales_rentals where id = $1", [id]);
+}
+
+/* ---------- overview ---------- */
+
+export async function overviewNumbers(): Promise<Omit<Overview, "campaigns" | "sync">> {
+  const [stages, clients, rentals, expiring, recent] = await Promise.all([
+    query<{ stage: string; n: string }>("select stage, count(*) as n from sales_leads group by stage"),
+    query<{ n: string }>("select count(*) as n from sales_clients"),
+    query<{ n: string; eur: string }>(
+      "select count(*) as n, coalesce(sum(monthly_rate_eur), 0) as eur from sales_rentals where status = 'aktivan'",
+    ),
+    query(
+      `${RENTAL_SELECT} where r.status = 'aktivan' and r.end_date is not null
+       and r.end_date <= current_date + 60 order by r.end_date limit 20`,
+    ),
+    query(
+      `select a.*, l.first_name, l.last_name, l.email, l.company_name
+       from sales_activities a join sales_leads l on l.id = a.lead_id
+       order by a.created_at desc limit 15`,
+    ),
+  ]);
+  const stageCounts = Object.fromEntries(LEAD_STAGES.map((st) => [st.id, 0])) as Record<LeadStage, number>;
+  let leadsTotal = 0;
+  for (const row of stages) {
+    leadsTotal += Number(row.n);
+    if (row.stage in stageCounts) stageCounts[row.stage as LeadStage] = Number(row.n);
+  }
+  return {
+    stageCounts,
+    leadsTotal,
+    clientsTotal: Number(clients[0]?.n ?? 0),
+    rentalsActive: Number(rentals[0]?.n ?? 0),
+    monthlyActiveEur: Number(rentals[0]?.eur ?? 0),
+    expiring: expiring.map(toRental),
+    recentActivities: recent.map((r) => ({
+      ...toActivity(r),
+      leadId: s(r.lead_id),
+      leadName: [s(r.first_name), s(r.last_name)].filter(Boolean).join(" ") || s(r.email) || s(r.company_name) || "Bez imena",
+    })),
+  };
+}

@@ -1,0 +1,252 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  CLIENT_KINDS,
+  LEAD_STAGES,
+  activityLabel,
+  leadName,
+  type ClientKind,
+  type Lead,
+  type LeadActivity,
+  type LeadStage,
+  type LemlistCampaign,
+} from "@/lib/sales/types";
+import {
+  Drawer,
+  ErrorNote,
+  NotesField,
+  SelectField,
+  TextField,
+  api,
+  dangerButton,
+  fmtDateTime,
+  primaryButton,
+  secondaryButton,
+} from "./ui";
+
+const blank = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  companyName: "",
+  jobTitle: "",
+  phone: "",
+  linkedinUrl: "",
+  notes: "",
+  stage: "novi" as LeadStage,
+};
+
+export default function LeadDrawer({
+  lead,
+  campaigns,
+  lemlistReady,
+  onClose,
+  onChanged,
+  onOpenClient,
+}: {
+  /** null creates a new lead. */
+  lead: Lead | null;
+  campaigns: LemlistCampaign[];
+  lemlistReady: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+  onOpenClient: (clientId: string) => void;
+}) {
+  const [form, setForm] = useState(() =>
+    lead
+      ? {
+          firstName: lead.firstName,
+          lastName: lead.lastName,
+          email: lead.email ?? "",
+          companyName: lead.companyName,
+          jobTitle: lead.jobTitle,
+          phone: lead.phone,
+          linkedinUrl: lead.linkedinUrl,
+          notes: lead.notes,
+          stage: lead.stage,
+        }
+      : blank,
+  );
+  const [campaignId, setCampaignId] = useState("");
+  const [activities, setActivities] = useState<LeadActivity[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [converting, setConverting] = useState(false);
+  const [clientKind, setClientKind] = useState<ClientKind>("pravno");
+  const [clientName, setClientName] = useState("");
+  const set = (key: keyof typeof blank) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+
+  useEffect(() => {
+    if (!lead) return;
+    let live = true;
+    api<{ activities: LeadActivity[] }>(`/api/sales/leads/${lead.id}`)
+      .then((d) => live && setActivities(d.activities))
+      .catch(() => live && setActivities([]));
+    return () => {
+      live = false;
+    };
+  }, [lead]);
+
+  async function run(action: () => Promise<unknown>, close = true) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      onChanged();
+      if (close) onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Greška.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const save = () =>
+    run(() => {
+      const { stage, ...fields } = form;
+      if (!lead) return api("/api/sales/leads", "POST", { ...form, campaignId: campaignId || undefined });
+      // The stage is sent only when it was changed, so saving other fields keeps it under lemlist's control.
+      return api(`/api/sales/leads/${lead.id}`, "PATCH", stage === lead.stage ? fields : form);
+    });
+
+  const convert = () =>
+    run(async () => {
+      const { client } = await api<{ client: { id: string } }>("/api/sales/clients", "POST", {
+        leadId: lead!.id,
+        kind: clientKind,
+        name: clientName,
+        contactPerson: [form.firstName, form.lastName].filter(Boolean).join(" "),
+        email: form.email,
+        phone: form.phone,
+      });
+      onOpenClient(client.id);
+    }, false);
+
+  const activeCampaigns = campaigns.filter((c) => c.status !== "archived" && c.status !== "ended");
+
+  return (
+    <Drawer title={lead ? leadName(lead) : "Novi lead"} onClose={onClose}>
+      {lead?.lemlistCampaignName && (
+        <div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+          lemlist kampanja: <b>{lead.lemlistCampaignName}</b>
+          {lead.lemlistState && <> · stanje: {activityLabel(lead.lemlistState)}</>}
+          {lead.emailStatus && <> · email: {lead.emailStatus}</>}
+        </div>
+      )}
+      {lead?.syncError && <div className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{lead.syncError}</div>}
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField label="Ime" value={form.firstName} onChange={set("firstName")} />
+        <TextField label="Prezime" value={form.lastName} onChange={set("lastName")} />
+        <TextField label="Email" type="email" value={form.email} onChange={set("email")} />
+        <TextField label="Telefon" value={form.phone} onChange={set("phone")} />
+        <TextField label="Firma" value={form.companyName} onChange={set("companyName")} />
+        <TextField label="Pozicija" value={form.jobTitle} onChange={set("jobTitle")} />
+        <TextField label="LinkedIn" value={form.linkedinUrl} onChange={set("linkedinUrl")} wide />
+        <SelectField label="Status" value={form.stage} onChange={(v) => setForm((f) => ({ ...f, stage: v }))} options={LEAD_STAGES} />
+        {!lead && lemlistReady && (
+          <SelectField
+            label="Dodaj u lemlist kampanju"
+            value={campaignId}
+            onChange={setCampaignId}
+            options={[{ id: "", label: "Ne dodaji" }, ...activeCampaigns.map((c) => ({ id: c.id, label: c.name }))]}
+          />
+        )}
+        <NotesField value={form.notes} onChange={set("notes")} />
+      </div>
+      {lead?.stageManual && lead.lemlistLeadId && (
+        <p className="mt-2 text-xs text-slate-500">
+          Status je postavljen ručno, pa ga lemlist više ne menja.{" "}
+          <button
+            className="font-semibold text-blue-700 hover:underline"
+            disabled={busy}
+            onClick={() => run(() => api(`/api/sales/leads/${lead.id}`, "PATCH", { stageManual: false }))}
+          >
+            Vrati na automatski
+          </button>
+        </p>
+      )}
+      <ErrorNote text={error} />
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button className={primaryButton} disabled={busy} onClick={save}>
+          {lead ? "Sačuvaj" : "Dodaj lead"}
+        </button>
+        {lead && !lead.clientId && !converting && (
+          <button
+            className={secondaryButton}
+            disabled={busy}
+            onClick={() => {
+              setClientName(form.companyName || [form.firstName, form.lastName].filter(Boolean).join(" "));
+              setClientKind(form.companyName ? "pravno" : "fizicko");
+              setConverting(true);
+            }}
+          >
+            Pretvori u klijenta
+          </button>
+        )}
+        {lead?.clientId && (
+          <button className={secondaryButton} onClick={() => onOpenClient(lead.clientId!)}>
+            Otvori klijenta: {lead.clientName}
+          </button>
+        )}
+        {lead && (
+          <button
+            className={`${dangerButton} ml-auto`}
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm("Obrisati lead iz panela? U lemlist-u ostaje.")) {
+                run(() => api(`/api/sales/leads/${lead.id}`, "DELETE"));
+              }
+            }}
+          >
+            Obriši
+          </button>
+        )}
+      </div>
+
+      {converting && (
+        <div className="mt-4 rounded-xl border border-slate-200 p-4">
+          <div className="mb-3 text-sm font-bold">Novi klijent</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextField label="Naziv klijenta" value={clientName} onChange={setClientName} />
+            <SelectField label="Vrsta" value={clientKind} onChange={setClientKind} options={CLIENT_KINDS} />
+          </div>
+          <div className="mt-3 flex gap-2">
+            <button className={primaryButton} disabled={busy || !clientName.trim()} onClick={convert}>
+              Napravi klijenta
+            </button>
+            <button className={secondaryButton} onClick={() => setConverting(false)}>
+              Odustani
+            </button>
+          </div>
+        </div>
+      )}
+
+      {lead && (
+        <div className="mt-6">
+          <h3 className="mb-2 text-sm font-bold">Aktivnosti iz lemlist-a</h3>
+          {activities === null ? (
+            <p className="text-sm text-slate-500">Učitavam…</p>
+          ) : activities.length === 0 ? (
+            <p className="text-sm text-slate-500">Još nema aktivnosti.</p>
+          ) : (
+            <ul className="space-y-2">
+              {activities.map((a) => (
+                <li key={a.id} className="flex gap-3 text-sm">
+                  <span className="w-32 shrink-0 text-slate-500">{fmtDateTime(a.createdAt)}</span>
+                  <span>
+                    <b>{activityLabel(a.type)}</b>
+                    {a.subject && <span className="text-slate-600"> · {a.subject}</span>}
+                    {a.campaignName && <span className="text-slate-500"> ({a.campaignName})</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Drawer>
+  );
+}
