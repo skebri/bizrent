@@ -12,6 +12,8 @@ import {
   type LlActivity,
   type LlExportLead,
 } from "./lemlist";
+import { loadConversation, NoConversationError } from "./messages";
+import { leadsNeedingReplyText, saveLastReply } from "./store";
 import type { Lead, LeadStage, LemlistCampaign, SyncStatus } from "./types";
 
 interface SyncState {
@@ -242,6 +244,18 @@ export async function runSync(): Promise<SyncResult> {
     const stored = await storeActivities(activities, new Map(campaigns.map((c) => [c.id, c.name])));
     activitiesSince = startedAt.toISOString();
 
+    // Fetch the text of new replies, so the list can show what each lead wrote.
+    let replies = 0;
+    for (const leadId of await leadsNeedingReplyText(80)) {
+      try {
+        await loadConversation(leadId);
+        replies++;
+      } catch (err) {
+        if (!(err instanceof NoConversationError)) throw err;
+        await saveLastReply(leadId, null);
+      }
+    }
+
     let webhookNote = "";
     try {
       webhookUrl = (await ensureWebhook()) ?? webhookUrl;
@@ -250,7 +264,7 @@ export async function runSync(): Promise<SyncResult> {
     }
     result = {
       ok: true,
-      message: `Kampanja: ${campaigns.length}, leadova: ${leadCount}, novih aktivnosti: ${stored}.${webhookNote}`,
+      message: `Kampanja: ${campaigns.length}, leadova: ${leadCount}, novih aktivnosti: ${stored}, pročitanih odgovora: ${replies}.${webhookNote}`,
     };
   } catch (err) {
     result = { ok: false, message: err instanceof Error ? err.message : "Sinhronizacija nije uspela." };
@@ -316,6 +330,8 @@ export async function applyWebhookEvent(event: Record<string, unknown>): Promise
      where id = $1 and (last_activity_at is null or last_activity_at <= $2)`,
     [id, createdAt, type],
   );
+  // A reply just arrived: read it now so it shows in the panel without waiting for the next sync.
+  if (/Replied$/.test(type)) await loadConversation(id).catch(() => {});
 }
 
 /* ---------- push ---------- */

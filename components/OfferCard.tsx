@@ -16,7 +16,7 @@ function Spec({ label, value }: { label: string; value: string | number | null }
 }
 
 /** The client-facing document. Follows BizRent's two-page "Car Subscription" offer template. */
-function OfferDocument({ offer, photo }: { offer: Offer; photo: string | null }) {
+export function OfferDocument({ offer, photo }: { offer: Offer; photo: string | null }) {
   const { car } = offer;
   const page =
     "offer-page relative mx-auto w-full max-w-[210mm] overflow-hidden bg-white pl-[18mm] pr-[14mm] py-[12mm] font-sans text-[15px] leading-snug text-black";
@@ -144,8 +144,19 @@ async function downloadDocx(offer: Offer, photo: string | null): Promise<"ok" | 
   return res.headers.get("X-Offer-Photo") === "missing" ? "no-photo" : "ok";
 }
 
-export default function OfferCard({ offer, printable }: { offer: Offer; printable: boolean }) {
-  const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo">("idle");
+export default function OfferCard({
+  offer,
+  printable,
+  leadId,
+  leadName,
+}: {
+  offer: Offer;
+  printable: boolean;
+  /** When the offer is being made for a lead from the sales panel. */
+  leadId?: string;
+  leadName?: string;
+}) {
+  const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo" | "save-error">("idle");
   const [photo, setPhoto] = useState<string | null>(null);
   const photoRef = useRef<HTMLInputElement>(null);
 
@@ -234,6 +245,7 @@ export default function OfferCard({ offer, printable }: { offer: Offer; printabl
       {printable && (
         <div className="no-print flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 p-4">
           {state === "error" && <span className="text-sm text-red-700">Preuzimanje nije uspelo. Pokušajte ponovo.</span>}
+          {state === "save-error" && <span className="text-sm text-red-700">Ponuda nije sačuvana. Pokušajte ponovo.</span>}
           {state === "no-photo" && (
             <span className="text-sm text-amber-700">Dokument nema fotografiju. Dodajte je dugmetom ili ručno u Wordu.</span>
           )}
@@ -256,6 +268,30 @@ export default function OfferCard({ offer, printable }: { offer: Offer; printabl
           >
             Štampaj / PDF
           </button>
+          {leadId && (
+            <button
+              disabled={state === "busy"}
+              title="Čuva ponudu uz lead i otvara mejl sa linkom ka ponudi"
+              onClick={async () => {
+                setState("busy");
+                try {
+                  const res = await fetch(`/api/sales/leads/${leadId}/offers`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ offer, photo }),
+                  });
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  const saved = (await res.json()) as { offer: { id: string } };
+                  window.location.assign(`/sales?lead=${leadId}&offer=${saved.offer.id}`);
+                } catch {
+                  setState("save-error");
+                }
+              }}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:bg-slate-400"
+            >
+              Sačuvaj i pošalji{leadName ? `: ${leadName}` : " leadu"}
+            </button>
+          )}
           <button
             disabled={state === "busy"}
             onClick={async () => {
