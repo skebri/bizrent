@@ -137,7 +137,7 @@ export default function LeadConversation({
       : "#";
 
   return (
-    <div className="mb-5 rounded-xl border border-slate-200 p-4">
+    <div className="mb-5 rounded-box border border-line p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex flex-wrap items-center gap-2 text-sm font-bold">
           {showAll ? "Prepiska" : "Poruka leada"}
@@ -145,16 +145,16 @@ export default function LeadConversation({
           <DdBadge status={lead.ddStatus} />
         </h3>
         {(messages?.length ?? 0) > shown.length || showAll ? (
-          <button className="text-xs font-semibold text-blue-700 hover:underline" onClick={() => setShowAll((v) => !v)}>
+          <button className="text-xs font-semibold text-link hover:underline" onClick={() => setShowAll((v) => !v)}>
             {showAll ? "Samo poslednja poruka" : `Cela prepiska (${messages?.length})`}
           </button>
         ) : null}
       </div>
 
       {messages === null ? (
-        <p className="mt-2 text-sm text-slate-500">Učitavam poruke…</p>
+        <p className="mt-2 text-sm text-ink-muted">Učitavam poruke…</p>
       ) : shown.length === 0 ? (
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-2 text-sm text-ink-muted">
           {note ?? (messages.length > 0 ? "Lead još nije odgovorio." : "Sa ovim leadom još nema poruka.")}
         </p>
       ) : (
@@ -162,10 +162,10 @@ export default function LeadConversation({
           {shown.map((m) => (
             <li
               key={m.id}
-              className={`rounded-lg p-3 text-sm ${m.fromLead ? "bg-amber-50" : "ml-6 bg-slate-50"}`}
+              className={`rounded-tile p-3 text-sm ${m.fromLead ? "bg-warn-soft" : "ml-6 bg-surface"}`}
             >
-              <div className="mb-1 text-xs text-slate-500">
-                <b className="text-slate-700">{m.fromLead ? leadName(lead) : (m.sender ?? "BizRent")}</b> · {fmtDateTime(m.createdAt)}
+              <div className="mb-1 text-xs text-ink-muted">
+                <b className="text-ink">{m.fromLead ? leadName(lead) : (m.sender ?? "BizRent")}</b> · {fmtDateTime(m.createdAt)}
                 {m.channel === "linkedin" && " · LinkedIn"}
                 {m.via === "microsoft" && " · Microsoft nalog"}
                 {m.via === "rucno" && " · poslato iz mejl programa"}
@@ -179,26 +179,26 @@ export default function LeadConversation({
 
       {offers.length > 0 && (
         <div className="mt-4">
-          <div className="mb-1 text-xs font-semibold text-slate-600">Ponude za ovog leada</div>
+          <div className="mb-1 text-xs font-semibold text-ink-muted">Ponude za ovog leada</div>
           <ul className="space-y-1.5">
             {offers.map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-tile border border-line px-3 py-2 text-sm">
                 <span>
                   <b>{o.title}</b>
                   {o.monthlyRateEur != null && ` · ${eur(o.monthlyRateEur)} ${o.rateSuffix}`}
-                  <span className="block text-xs text-slate-500">
+                  <span className="block text-xs text-ink-muted">
                     Ponuda {o.offerNumber} · {o.sentAt ? `poslata ${fmtDateTime(o.sentAt)}` : `napravljena ${fmtDateTime(o.createdAt)}, nije poslata`}
                   </span>
                 </span>
                 <span className="flex items-center gap-3 text-xs font-semibold">
-                  <a className="text-blue-700 hover:underline" href={`/o/${o.token}`} target="_blank" rel="noopener noreferrer">
+                  <a className="text-link hover:underline" href={`/o/${o.token}`} target="_blank" rel="noopener noreferrer">
                     Otvori
                   </a>
-                  <a className="text-blue-700 hover:underline" href={`/sales/offers/${o.id}`}>
+                  <a className="text-link hover:underline" href={`/sales/offers/${o.id}`}>
                     Izmeni
                   </a>
                   {canSend && (
-                    <button className="text-blue-700 hover:underline" onClick={() => setDraft(offerDraft(lead, o))}>
+                    <button className="text-link hover:underline" onClick={() => setDraft(offerDraft(lead, o))}>
                       {o.sentAt ? "Pošalji ponovo" : "Pošalji"}
                     </button>
                   )}
@@ -211,7 +211,7 @@ export default function LeadConversation({
 
       {draft ? (
         <div className="mt-4">
-          <div className="mb-1 text-xs font-semibold text-slate-600">
+          <div className="mb-1 text-xs font-semibold text-ink-muted">
             {draft.channel === "linkedin"
               ? `LinkedIn poruka za ${leadName(lead)}. Šalje se preko lemlist-a.`
               : `Mejl za ${lead.email ?? leadName(lead)}${draft.offerId ? " sa linkom ka ponudi" : ""}. ${emailRoute ? ROUTE_NOTE[emailRoute] : ""}`}
@@ -225,7 +225,7 @@ export default function LeadConversation({
             />
           )}
           {draft.offerId && lead.ddStatus !== "prosao" && (
-            <div className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <div className="mb-2 rounded-tile bg-warn-soft px-3 py-2 text-xs text-warn">
               {lead.ddStatus === "nije_prosao"
                 ? "Due diligence za ovog leada nije prošao. Proverite da li ponuda treba da ide."
                 : "Due diligence za ovog leada još nije završen. Ponudu možete poslati, a proveru upisati na leadu."}
@@ -297,32 +297,32 @@ export default function LeadConversation({
               LinkedIn poruka
             </button>
           )}
-          {sent && <span className="text-sm font-semibold text-green-700">Poruka je zabeležena kao poslata.</span>}
+          {sent && <span className="text-sm font-semibold text-green-ink">Poruka je zabeležena kao poslata.</span>}
           <ErrorNote text={error} />
         </div>
       )}
       {routes?.lemlist && !draft && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-xs">
-          <span className="font-semibold text-slate-600">U lemlist-u:</span>
-          <button className="font-semibold text-green-700 hover:underline disabled:opacity-50" disabled={marking} onClick={() => mark("interested")}>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-3 text-xs">
+          <span className="font-semibold text-ink-muted">U lemlist-u:</span>
+          <button className="font-semibold text-green-ink hover:underline disabled:opacity-50" disabled={marking} onClick={() => mark("interested")}>
             Zainteresovan
           </button>
-          <button className="font-semibold text-red-700 hover:underline disabled:opacity-50" disabled={marking} onClick={() => mark("notinterested")}>
+          <button className="font-semibold text-danger hover:underline disabled:opacity-50" disabled={marking} onClick={() => mark("notinterested")}>
             Nije zainteresovan
           </button>
           <button
-            className="font-semibold text-blue-700 hover:underline disabled:opacity-50"
+            className="font-semibold text-link hover:underline disabled:opacity-50"
             disabled={marking}
             title="Automatske poruke iz kampanje za ovog leada. Vaše poruke iz panela idu i dalje."
             onClick={() => mark(lead.lemlistPaused ? "resume" : "pause")}
           >
             {lead.lemlistPaused ? "Nastavi automatske poruke" : "Zaustavi automatske poruke"}
           </button>
-          {lead.lemlistPaused && <span className="text-slate-500">Automatske poruke su zaustavljene.</span>}
+          {lead.lemlistPaused && <span className="text-ink-muted">Automatske poruke su zaustavljene.</span>}
         </div>
       )}
       {routes && !routes.lemlist && !routes.microsoftReady && !draft && (
-        <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">
+        <p className="mt-3 border-t border-line pt-3 text-xs text-ink-muted">
           Ovaj lead nije u lemlist-u. Kad se poveže Microsoft nalog, mejlovi će se slati i stizati direktno ovde. Do tada se mejl otvara u vašem
           mejl programu.
         </p>

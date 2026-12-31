@@ -31,37 +31,37 @@ export const fmtDateTime = (v: string | null | undefined) =>
   v ? new Date(v).toLocaleString("sr-RS", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
 const TONES: Record<string, string> = {
-  slate: "bg-slate-100 text-slate-700",
-  blue: "bg-blue-100 text-blue-800",
-  amber: "bg-amber-100 text-amber-800",
+  slate: "bg-chip text-ink",
+  blue: "bg-navy text-white",
+  amber: "bg-warn-soft text-warn",
   violet: "bg-violet-100 text-violet-800",
   orange: "bg-orange-100 text-orange-800",
-  green: "bg-green-100 text-green-800",
-  red: "bg-red-100 text-red-800",
+  green: "bg-mint text-green-ink ring-1 ring-inset ring-accent/40",
+  red: "bg-danger-soft text-danger",
 };
 
 export function Badge({ tone = "slate", children }: { tone?: string; children: ReactNode }) {
   return (
-    <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONES[tone] ?? TONES.slate}`}>
+    <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONES[tone] ?? TONES.slate}`}>
       {children}
     </span>
   );
 }
 
 export const controlClass =
-  "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none ring-blue-600 focus:ring-2";
+  "rounded-tile border border-line bg-white px-3.5 py-2 text-sm text-ink outline-none transition-colors focus:border-navy focus:ring-2 focus:ring-navy/15";
 export const inputClass =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none ring-blue-600 focus:ring-2";
+  "w-full rounded-tile border border-line bg-field px-3.5 py-2 text-sm text-ink outline-none transition-colors focus:border-navy focus:bg-white focus:ring-2 focus:ring-navy/15";
 export const primaryButton =
-  "rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50";
+  "rounded-full border border-panel-2 bg-panel-2 px-5 py-2 text-sm font-semibold text-white transition hover:bg-panel disabled:opacity-50";
 export const secondaryButton =
-  "rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50";
-export const dangerButton = "rounded-lg px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50";
+  "rounded-full border border-line bg-white px-5 py-2 text-sm font-semibold text-ink transition hover:border-ink/30 hover:bg-surface disabled:opacity-50";
+export const dangerButton = "rounded-full px-4 py-2 text-sm font-semibold text-danger hover:bg-danger-soft disabled:opacity-50";
 
 export function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
     <label className={`block ${wide ? "sm:col-span-2" : ""}`}>
-      <span className="mb-1 block text-xs font-semibold text-slate-600">{label}</span>
+      <span className="mb-1 block text-xs font-semibold text-ink-muted">{label}</span>
       {children}
     </label>
   );
@@ -138,11 +138,11 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-20 flex justify-end bg-slate-900/40" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-20 flex justify-end bg-panel/50" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside role="dialog" aria-label={title} className="flex h-full w-full max-w-xl flex-col bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
-          <h2 className="text-lg font-bold">{title}</h2>
-          <button onClick={onClose} aria-label="Zatvori" className="rounded-lg px-2 py-1 text-xl leading-none text-slate-500 hover:bg-slate-100">
+        <div className="flex items-center justify-between border-b border-line px-5 py-4">
+          <h2 className="text-lg font-medium tracking-tight text-ink">{title}</h2>
+          <button onClick={onClose} aria-label="Zatvori" className="rounded-full px-2.5 py-1 text-xl leading-none text-ink-muted hover:bg-surface">
             ×
           </button>
         </div>
@@ -154,28 +154,28 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
 
 export function ErrorNote({ text }: { text: string | null }) {
   if (!text) return null;
-  return <div className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{text}</div>;
+  return <div className="mt-3 rounded-tile bg-danger-soft p-3 text-sm text-danger">{text}</div>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">{children}</div>;
+  return <div className="rounded-card border border-dashed border-line bg-white p-8 text-center text-sm text-ink-muted">{children}</div>;
 }
 
-export const th = "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500";
+export const th = "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-ink-muted";
 export const td = "px-3 py-2.5 align-top text-sm";
-export const tableWrap = "overflow-x-auto rounded-xl border border-slate-200 bg-white";
-export const rowClass = "cursor-pointer border-t border-slate-100 hover:bg-slate-50";
+export const tableWrap = "overflow-x-auto rounded-card border border-card-line bg-white";
+export const rowClass = "cursor-pointer border-t border-line/70 transition-colors hover:bg-surface";
 
 /** Text colour for a deadline: red when overdue, amber when close. */
 export const LEVEL_TEXT: Record<string, string> = {
-  overdue: "text-red-700 font-semibold",
-  soon: "text-amber-700 font-semibold",
-  ok: "text-slate-700",
+  overdue: "text-danger font-semibold",
+  soon: "text-warn font-semibold",
+  ok: "text-ink",
 };
 export const LEVEL_TONE: Record<string, string> = { overdue: "red", soon: "amber", ok: "slate" };
 
 export function SectionTitle({ children }: { children: ReactNode }) {
-  return <h3 className="mb-1 mt-3 border-t border-slate-200 pt-4 text-sm font-bold sm:col-span-2">{children}</h3>;
+  return <h3 className="mb-1 mt-3 border-t border-line pt-4 text-sm font-semibold text-ink sm:col-span-2">{children}</h3>;
 }
 
 /** Whether the due diligence on a lead is done. Shown wherever a lead or its conversation appears. */

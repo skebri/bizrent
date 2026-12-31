@@ -160,14 +160,14 @@ export default function LeadDrawer({
   return (
     <Drawer title={lead ? leadName(lead) : "Novi lead"} onClose={onClose}>
       {lead?.lemlistCampaignName && (
-        <div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+        <div className="mb-4 rounded-tile bg-surface p-3 text-sm text-ink">
           lemlist kampanja: <b>{lead.lemlistCampaignName}</b>
           {lead.lemlistState && <> · stanje: {activityLabel(lead.lemlistState)}</>}
           {lead.emailStatus && <> · email: {lead.emailStatus}</>}
         </div>
       )}
       {lead && <LeadConversation lead={lead} composeOfferId={composeOfferId} onChanged={onChanged} />}
-      {lead?.syncError && <div className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{lead.syncError}</div>}
+      {lead?.syncError && <div className="mb-4 rounded-tile bg-warn-soft p-3 text-sm text-warn">{lead.syncError}</div>}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField label="Ime" value={form.firstName} onChange={set("firstName")} />
@@ -207,7 +207,7 @@ export default function LeadDrawer({
         <NotesField value={form.notes} onChange={set("notes")} />
       </div>
       <SectionTitle>Due diligence</SectionTitle>
-      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
         <DdBadge status={form.ddStatus} />
         {lead?.ddCheckedAt && (
           <span>
@@ -221,7 +221,7 @@ export default function LeadDrawer({
         <SelectField label="Status provere" value={form.ddStatus} onChange={(v) => setForm((f) => ({ ...f, ddStatus: v }))} options={DD_STATUSES.map((d) => ({ id: d.id, label: d.short }))} />
         <TextField label="Broj izveštaja (Checkpoint)" value={form.ddReference} onChange={set("ddReference")} />
         <div className="sm:col-span-2">
-          <span className="mb-1 block text-xs font-semibold text-slate-600">
+          <span className="mb-1 block text-xs font-semibold text-ink-muted">
             Šta je provereno ({form.personKind === "pravno" ? "pravno lice" : "fizičko lice"})
           </span>
           <div className="space-y-1">
@@ -243,16 +243,16 @@ export default function LeadDrawer({
           <textarea className={inputClass} rows={2} value={form.ddNote} onChange={(e) => set("ddNote")(e.target.value)} />
         </Field>
       </div>
-      <p className="mt-2 text-xs text-slate-500">
+      <p className="mt-2 text-xs text-ink-muted">
         {checkpointReady
           ? "Checkpoint ključ je podešen, ali automatska provera još nije povezana. Rezultat se upisuje ručno."
           : "Automatska provera kroz Checkpoint još nije povezana. Rezultat se za sada upisuje ručno."}
       </p>
       {lead?.stageManual && lead.lemlistLeadId && (
-        <p className="mt-2 text-xs text-slate-500">
+        <p className="mt-2 text-xs text-ink-muted">
           Status je postavljen ručno, pa ga lemlist više ne menja.{" "}
           <button
-            className="font-semibold text-blue-700 hover:underline"
+            className="font-semibold text-link hover:underline"
             disabled={busy}
             onClick={() => run(() => api(`/api/sales/leads/${lead.id}`, "PATCH", { stageManual: false }))}
           >
@@ -300,7 +300,7 @@ export default function LeadDrawer({
       </div>
 
       {converting && (
-        <div className="mt-4 rounded-xl border border-slate-200 p-4">
+        <div className="mt-4 rounded-box border border-line p-4">
           <div className="mb-3 text-sm font-bold">Novi klijent</div>
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField label="Naziv klijenta" value={clientName} onChange={setClientName} />
@@ -321,18 +321,18 @@ export default function LeadDrawer({
         <div className="mt-6">
           <h3 className="mb-2 text-sm font-bold">Aktivnosti iz lemlist-a</h3>
           {activities === null ? (
-            <p className="text-sm text-slate-500">Učitavam…</p>
+            <p className="text-sm text-ink-muted">Učitavam…</p>
           ) : activities.length === 0 ? (
-            <p className="text-sm text-slate-500">Još nema aktivnosti.</p>
+            <p className="text-sm text-ink-muted">Još nema aktivnosti.</p>
           ) : (
             <ul className="space-y-2">
               {activities.map((a) => (
                 <li key={a.id} className="flex gap-3 text-sm">
-                  <span className="w-32 shrink-0 text-slate-500">{fmtDateTime(a.createdAt)}</span>
+                  <span className="w-32 shrink-0 text-ink-muted">{fmtDateTime(a.createdAt)}</span>
                   <span>
                     <b>{activityLabel(a.type)}</b>
-                    {a.subject && <span className="text-slate-600"> · {a.subject}</span>}
-                    {a.campaignName && <span className="text-slate-500"> ({a.campaignName})</span>}
+                    {a.subject && <span className="text-ink-muted"> · {a.subject}</span>}
+                    {a.campaignName && <span className="text-ink-muted"> ({a.campaignName})</span>}
                   </span>
                 </li>
               ))}
