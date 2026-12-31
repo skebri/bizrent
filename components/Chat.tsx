@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CarListing, ChatEvent, Offer } from "@/lib/types";
 import CarGrid from "./CarGrid";
 import OfferCard from "./OfferCard";
+import { buttonClass } from "@/components/ui";
 
 type Item =
   | { kind: "user"; text: string; files?: string[] }
@@ -229,9 +230,9 @@ export default function Chat() {
       <div className="print-flow flex-1 overflow-y-auto">
         <div className="print-flow mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-6">
           {items.length === 0 && (
-            <div className="no-print rounded-2xl border border-slate-200 bg-white p-6">
-              <h2 className="text-lg font-bold">Nova ponuda</h2>
-              <p className="mt-1 text-sm text-slate-600">
+            <div className="no-print rounded-card border border-card-line bg-white p-6">
+              <h2 className="text-xl font-medium tracking-tight">Nova ponuda</h2>
+              <p className="mt-1 text-sm text-ink-muted">
                 Opišite koje vozilo klijent traži. Pronaći ću dostupne oglase, a zatim zajedno biramo tip najma,
                 period, paket i broj servisa. Možete i da priložite dokument (ponudu dilera, kaska, finansijske kuće,
                 hotela za gume): iz njega uzimam samo podatke o vozilu i iznose, a podaci tih firmi ne ulaze u ponudu.
@@ -241,7 +242,7 @@ export default function Chat() {
                   <button
                     key={example}
                     onClick={() => send(example)}
-                    className="rounded-xl border border-slate-200 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+                    className="rounded-tile border border-card-line px-3.5 py-2.5 text-left text-sm text-ink transition-colors hover:border-ink/30 hover:bg-surface"
                   >
                     {example}
                   </button>
@@ -254,9 +255,9 @@ export default function Chat() {
             if (item.kind === "user") {
               return (
                 <div key={index} className="no-print flex justify-end">
-                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-blue-600 px-4 py-2 text-sm text-white">
+                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-panel-2 px-4 py-2.5 text-sm text-white">
                     {item.files && item.files.length > 0 && (
-                      <div className="mb-1 flex flex-col gap-0.5 text-xs text-blue-100">
+                      <div className="mb-1 flex flex-col gap-0.5 text-xs text-panel-text">
                         {item.files.map((f, i) => (
                           <span key={i}>📎 {f}</span>
                         ))}
@@ -271,7 +272,7 @@ export default function Chat() {
               if (!item.text.trim()) return null;
               return (
                 <div key={index} className="no-print flex justify-start">
-                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-2 text-sm">
+                  <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-bl-md border border-card-line bg-white px-4 py-2.5 text-sm text-ink">
                     {item.text.trim()}
                   </div>
                 </div>
@@ -288,19 +289,19 @@ export default function Chat() {
               return <OfferCard key={index} offer={item.offer} printable={index === lastOfferIndex} />;
             }
             return (
-              <div key={index} className="no-print rounded-xl bg-red-50 p-3 text-sm text-red-700">
+              <div key={index} className="no-print rounded-tile bg-danger-soft p-3 text-sm text-danger">
                 {item.text}
               </div>
             );
           })}
 
-          {busy && status && <div className="no-print animate-pulse text-sm text-slate-500">{status}</div>}
+          {busy && status && <div className="no-print animate-pulse text-sm text-ink-muted">{status}</div>}
           <div ref={bottomRef} />
         </div>
       </div>
 
       <form
-        className="no-print border-t border-slate-200 bg-white"
+        className="no-print border-t border-line bg-white"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);
@@ -309,19 +310,19 @@ export default function Chat() {
         {(attachments.length > 0 || uploadError) && (
           <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2 px-4 pt-3 text-xs">
             {attachments.map((f, i) => (
-              <span key={i} className="flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-slate-700">
+              <span key={i} className="flex items-center gap-1 rounded-full bg-chip px-3 py-1 text-ink">
                 📎 {f.name}
                 <button
                   type="button"
                   aria-label={`Ukloni ${f.name}`}
                   onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
-                  className="ml-1 text-slate-500 hover:text-red-600"
+                  className="ml-1 text-ink-muted hover:text-danger"
                 >
                   ✕
                 </button>
               </span>
             ))}
-            {uploadError && <span className="text-red-700">{uploadError}</span>}
+            {uploadError && <span className="text-danger">{uploadError}</span>}
           </div>
         )}
         <div className="mx-auto flex w-full max-w-4xl items-end gap-2 px-4 py-3">
@@ -331,16 +332,17 @@ export default function Chat() {
             onClick={() => fileRef.current?.click()}
             disabled={busy}
             title="Dodaj dokument (ponuda dilera, kasko, finansiranje, hotel za gume…)"
-            className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            aria-label="Dodaj dokument"
+            className={`${buttonClass("secondary")} shrink-0 max-sm:px-3.5`}
           >
-            📎 Dokument
+            📎<span className="max-sm:hidden"> Dokument</span>
           </button>
           {items.length > 0 && (
             <button
               type="button"
               onClick={reset}
               disabled={busy}
-              className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className={`${buttonClass("secondary")} shrink-0 max-sm:px-3.5`}
             >
               Nova
             </button>
@@ -356,12 +358,12 @@ export default function Chat() {
             }}
             rows={1}
             placeholder="Npr. Škoda Octavia dizel, od 2020, do 20.000 €"
-            className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none ring-blue-600 focus:ring-2"
+            className="max-h-40 min-h-[44px] min-w-0 flex-1 resize-none rounded-box border border-line bg-field px-3.5 py-2.5 text-sm outline-none transition-colors focus:border-navy focus:bg-white focus:ring-2 focus:ring-navy/15"
           />
           <button
             type="submit"
             disabled={busy || (!input.trim() && attachments.length === 0)}
-            className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
+            className={`${buttonClass("primary")} shrink-0 max-sm:px-4`}
           >
             Pošalji
           </button>

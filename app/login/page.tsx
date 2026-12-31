@@ -1,5 +1,6 @@
 import { AuthError } from "next-auth";
 import { redirect } from "next/navigation";
+import { Logo, Notice, buttonClass, fieldClass } from "@/components/ui";
 import { allowedDomains, microsoftEnabled, passphraseEnabled, requireEmployee, signIn } from "@/auth";
 
 export default async function LoginPage({
@@ -12,17 +13,20 @@ export default async function LoginPage({
   const domains = allowedDomains();
 
   return (
-    <main className="flex min-h-full items-center justify-center p-6">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">BizRent</div>
-        <h1 className="mt-1 text-2xl font-bold">Asistent za ponude</h1>
+    <main className="flex min-h-full flex-col items-center justify-center bg-navy p-6">
+      <Logo onDark className="mb-8 h-7" />
+      <div className="w-full max-w-sm rounded-card bg-white p-8 shadow-card">
+        <h1 className="text-2xl font-medium tracking-tight text-ink">Prijava</h1>
+        <p className="mt-1 text-sm text-ink-muted">Ponude i prodaja, samo za BizRent tim.</p>
         {error && (
-          <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          <div className="mt-4">
+            <Notice>
             {error === "CredentialsSignin"
               ? "Pogrešna lozinka."
               : error === "AccessDenied"
                 ? "Pristup je dozvoljen samo BizRent email adresama."
                 : "Prijava nije uspela. Pokušajte ponovo."}
+          </Notice>
           </div>
         )}
 
@@ -39,7 +43,7 @@ export default async function LoginPage({
               }
             }}
           >
-            <label className="block text-sm font-medium text-slate-800" htmlFor="passphrase">
+            <label className="mb-1.5 block text-xs font-semibold text-ink-muted" htmlFor="passphrase">
               Lozinka
             </label>
             <input
@@ -49,11 +53,11 @@ export default async function LoginPage({
               required
               autoFocus
               autoComplete="current-password"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 outline-none ring-blue-600 focus:ring-2"
+              className={fieldClass}
             />
             <button
               type="submit"
-              className="mt-3 w-full rounded-xl bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-700"
+              className={`${buttonClass("primary")} mt-4 w-full`}
             >
               Prijava
             </button>
@@ -68,12 +72,12 @@ export default async function LoginPage({
               await signIn("microsoft-entra-id", { redirectTo: "/" });
             }}
           >
-            <p className="mb-2 text-sm text-slate-600">
+            <p className="mb-2 text-sm text-ink-muted">
               Službeni Microsoft nalog{domains.length > 0 ? ` (@${domains.join(", @")})` : ""}
             </p>
             <button
               type="submit"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 font-semibold text-slate-900 transition hover:bg-slate-50"
+              className={`${buttonClass("secondary")} w-full`}
             >
               Prijava preko Microsoft naloga
             </button>
@@ -81,7 +85,7 @@ export default async function LoginPage({
         )}
 
         {!passphraseEnabled && !microsoftEnabled && (
-          <p className="mt-4 text-sm text-slate-600">Prijava još nije podešena.</p>
+          <p className="mt-4 text-sm text-ink-muted">Prijava još nije podešena.</p>
         )}
       </div>
     </main>

@@ -8,7 +8,7 @@ const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boo
 
 /* ---------- Logo ---------- */
 
-/** BizRent wordmark. `onDark` renders it white for navy surfaces. */
+/** BizRent wordmark. `onDark` renders it white for navy surfaces. Pass a height class to resize; the default is h-5. */
 export function Logo({ onDark, className }: { onDark?: boolean; className?: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element -- static SVG, no optimization needed
@@ -17,7 +17,7 @@ export function Logo({ onDark, className }: { onDark?: boolean; className?: stri
       alt="BizRent"
       width={1650}
       height={204}
-      className={cx("h-5 w-auto", onDark && "brightness-0 invert", className)}
+      className={cx("w-auto", onDark && "brightness-0 invert", className ?? "h-5")}
     />
   );
 }

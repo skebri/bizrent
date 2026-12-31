@@ -19,7 +19,7 @@ function Spec({ label, value }: { label: string; value: string | number | null }
 function OfferDocument({ offer, photo }: { offer: Offer; photo: string | null }) {
   const { car } = offer;
   const page =
-    "offer-page relative mx-auto w-full max-w-[210mm] overflow-hidden bg-white pl-[18mm] pr-[14mm] py-[12mm] text-[15px] leading-snug text-black";
+    "offer-page relative mx-auto w-full max-w-[210mm] overflow-hidden bg-white pl-[18mm] pr-[14mm] py-[12mm] font-sans text-[15px] leading-snug text-black";
   const band = (
     // eslint-disable-next-line @next/next/no-img-element
     <img src="/offer-band.jpg" alt="" className="absolute bottom-0 left-0 top-0 h-full w-[9mm] object-fill" />
