@@ -54,7 +54,7 @@ function DeadlineCell({ deadline, detail }: { deadline?: Deadline; detail?: stri
 }
 
 type Open =
-  | { kind: "lead"; id: string | null }
+  | { kind: "lead"; id: string | null; offerId?: string }
   | { kind: "client"; id: string | null }
   | { kind: "rental"; id: string | null; clientId?: string }
   | null;
@@ -79,6 +79,7 @@ export default function SalesPanel() {
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [campaignFilter, setCampaignFilter] = useState("");
+  const [repliedOnly, setRepliedOnly] = useState(false);
   const [rentalStatusFilter, setRentalStatusFilter] = useState("");
 
   const reload = useCallback(async () => {
@@ -103,6 +104,18 @@ export default function SalesPanel() {
   }, []);
 
   useEffect(() => {
+    // Coming back from the offer assistant: /sales?lead=<id>&offer=<id> opens that lead with the email ready.
+    const params = new URLSearchParams(window.location.search);
+    const leadId = params.get("lead");
+    if (leadId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTab("leads");
+      setOpen({ kind: "lead", id: leadId, offerId: params.get("offer") ?? undefined });
+      window.history.replaceState(null, "", "/sales");
+    }
+  }, []);
+
+  useEffect(() => {
     // Data is fetched after mount; state is set only once the requests resolve.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload();
@@ -122,6 +135,7 @@ export default function SalesPanel() {
     }
   }
 
+  const repliedCount = useMemo(() => leads.filter((l) => l.lastReplyAt).length, [leads]);
   const campaignNames = useMemo(
     () => [...new Set(leads.map((l) => l.lemlistCampaignName).filter((n): n is string => Boolean(n)))].sort(),
     [leads],
@@ -130,7 +144,8 @@ export default function SalesPanel() {
     (l) =>
       (!stageFilter || l.stage === stageFilter) &&
       (!campaignFilter || l.lemlistCampaignName === campaignFilter) &&
-      matches(search, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName, l.phone),
+      (!repliedOnly || l.lastReplyAt) &&
+      matches(search, l.lastReplyText, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName, l.phone),
   );
   const shownClients = clients.filter((c) => matches(search, c.name, c.contactPerson, c.email, c.pib, c.phone));
   const shownRentals = rentals.filter(
@@ -345,6 +360,10 @@ export default function SalesPanel() {
                     ))}
                   </select>
                 )}
+                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <input type="checkbox" checked={repliedOnly} onChange={(e) => setRepliedOnly(e.target.checked)} />
+                  Odgovorili ({repliedCount})
+                </label>
                 <button className={`${primaryButton} ml-auto`} onClick={() => setOpen({ kind: "lead", id: null })}>
                   Novi lead
                 </button>
@@ -375,6 +394,11 @@ export default function SalesPanel() {
                             <td className={td}>
                               <div className="font-semibold">{leadName(l)}</div>
                               <div className="text-xs text-slate-500">{l.email}</div>
+                              {l.lastReplyText && (
+                                <div className="mt-1 line-clamp-2 max-w-md rounded bg-amber-50 px-2 py-1 text-xs text-slate-700">
+                                  {l.lastReplyText.slice(0, 220)}
+                                </div>
+                              )}
                             </td>
                             <td className={td}>
                               {l.companyName}
@@ -619,6 +643,7 @@ export default function SalesPanel() {
           lead={openLead}
           campaigns={overview?.campaigns ?? []}
           lemlistReady={Boolean(sync_?.configured)}
+          composeOfferId={open.offerId}
           onClose={() => setOpen(null)}
           onChanged={() => void reload()}
           onOpenClient={(id) => {

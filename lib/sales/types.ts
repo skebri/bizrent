@@ -93,6 +93,9 @@ export interface Lead {
   emailStatus: string | null;
   lastActivityAt: string | null;
   lastActivityType: string | null;
+  /** The lead's latest reply, as plain text. */
+  lastReplyAt: string | null;
+  lastReplyText: string | null;
   /** Set when the last push of an edit to lemlist failed. */
   syncError: string | null;
   createdAt: string;
@@ -105,6 +108,31 @@ export interface LeadActivity {
   createdAt: string;
   campaignName: string | null;
   subject: string | null;
+}
+
+/** One message of the conversation with a lead, read from lemlist. */
+export interface LeadMessage {
+  id: string;
+  /** True when the lead wrote it, false when BizRent sent it. */
+  fromLead: boolean;
+  channel: "email" | "linkedin" | "other";
+  createdAt: string;
+  subject: string | null;
+  text: string;
+  sender: string | null;
+}
+
+/** An offer saved for a lead. */
+export interface LeadOffer {
+  id: string;
+  token: string;
+  offerNumber: string;
+  title: string;
+  monthlyRateEur: number | null;
+  rateSuffix: string;
+  createdBy: string;
+  createdAt: string;
+  sentAt: string | null;
 }
 
 export interface Client {

@@ -12,6 +12,7 @@ import {
   type LeadStage,
   type LemlistCampaign,
 } from "@/lib/sales/types";
+import LeadConversation from "./LeadConversation";
 import {
   Drawer,
   ErrorNote,
@@ -41,6 +42,7 @@ export default function LeadDrawer({
   lead,
   campaigns,
   lemlistReady,
+  composeOfferId,
   onClose,
   onChanged,
   onOpenClient,
@@ -49,6 +51,7 @@ export default function LeadDrawer({
   lead: Lead | null;
   campaigns: LemlistCampaign[];
   lemlistReady: boolean;
+  composeOfferId?: string;
   onClose: () => void;
   onChanged: () => void;
   onOpenClient: (clientId: string) => void;
@@ -134,6 +137,7 @@ export default function LeadDrawer({
           {lead.emailStatus && <> · email: {lead.emailStatus}</>}
         </div>
       )}
+      {lead && <LeadConversation lead={lead} composeOfferId={composeOfferId} onChanged={onChanged} />}
       {lead?.syncError && <div className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{lead.syncError}</div>}
 
       <div className="grid gap-3 sm:grid-cols-2">

@@ -134,6 +134,28 @@ create table if not exists sales_rental_events (
 );
 create index if not exists sales_rental_events_rental_idx on sales_rental_events (rental_id, event_date desc);
 
+-- The lead's latest reply, kept for the list; the full conversation is read from lemlist on demand.
+alter table sales_leads add column if not exists last_reply_at timestamptz;
+alter table sales_leads add column if not exists last_reply_text text;
+alter table sales_leads add column if not exists reply_checked_at timestamptz;
+
+-- Offers made for a lead. The token opens the client-facing page without a login.
+create table if not exists sales_offers (
+  id uuid primary key default gen_random_uuid(),
+  lead_id uuid references sales_leads(id) on delete set null,
+  token text not null unique,
+  offer_number text not null default '',
+  title text not null default '',
+  monthly_rate_eur numeric(12,2),
+  rate_suffix text not null default '',
+  data jsonb not null,
+  photo text,
+  created_by text not null default '',
+  created_at timestamptz not null default now(),
+  sent_at timestamptz
+);
+create index if not exists sales_offers_lead_idx on sales_offers (lead_id, created_at desc);
+
 create table if not exists sales_state (
   key text primary key,
   value jsonb not null,
