@@ -82,6 +82,11 @@ export async function POST(req: Request) {
             { signal: req.signal },
           );
           turn.on("text", (delta) => emit({ type: "text", delta }));
+          turn.on("streamEvent", (event) => {
+            if (event.type === "content_block_start" && event.content_block.type === "server_tool_use" && event.content_block.name === "web_search") {
+              emit({ type: "status", text: "Pretražujem internet…" });
+            }
+          });
           const response = await turn.finalMessage();
           messages.push({ role: "assistant", content: response.content as Anthropic.Beta.Messages.BetaContentBlockParam[] });
 

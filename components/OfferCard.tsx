@@ -87,8 +87,8 @@ export function OfferDocument({ offer, photo }: { offer: Offer; photo: string | 
         {band}
         <h2 className="text-lg font-bold text-[#4a86c8]">Ponuda:</h2>
         <ul className="ml-6 mt-1 space-y-0.5 text-[17px]">
-          {offer.summary.map((line) => (
-            <li key={line.label}>
+          {offer.summary.map((line, i) => (
+            <li key={i}>
               ➢ {line.label}: <b>{line.value}</b> {line.suffix}
             </li>
           ))}
@@ -96,8 +96,8 @@ export function OfferDocument({ offer, photo }: { offer: Offer; photo: string | 
 
         <h3 className="mt-8 text-center text-lg font-bold text-[#4a86c8]">{offer.packageName}</h3>
         <ul className="mt-5 space-y-4">
-          {offer.packageItems.map((item) => (
-            <li key={item.title} className="flex gap-3">
+          {offer.packageItems.map((item, i) => (
+            <li key={i} className="flex gap-3">
               <span>•</span>
               <div>
                 <div className="font-bold">{item.title}</div>
@@ -126,7 +126,7 @@ export function OfferDocument({ offer, photo }: { offer: Offer; photo: string | 
   );
 }
 
-async function downloadDocx(offer: Offer, photo: string | null): Promise<"ok" | "no-photo"> {
+export async function downloadDocx(offer: Offer, photo: string | null): Promise<"ok" | "no-photo"> {
   const res = await fetch("/api/offer-docx", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

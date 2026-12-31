@@ -1,5 +1,8 @@
+import { clientOffer } from "@/lib/offer-input";
 import { BadRequest, isUuid, jsonBody, salesApi, text } from "@/lib/sales/http";
 import {
+  getOfferContent,
+  updateOfferContent,
   createClientRow,
   createRentalRow,
   getLead,
@@ -12,6 +15,50 @@ import { isOfferStatus, isRentalType, leadName } from "@/lib/sales/types";
 import type { Offer } from "@/lib/types";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+const PHOTO = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/;
+
+/** The offer with its full content, for the editor. */
+export async function GET(_req: Request, { params }: Ctx) {
+  const { id } = await params;
+  return salesApi(async () => {
+    if (!isUuid(id)) return null;
+    const [offer, content] = await Promise.all([getOffer(id), getOfferContent(id)]);
+    return offer && content ? { offer, data: content.data, photo: content.photo } : null;
+  });
+}
+
+/** Saves the offer as changed in the editor. The client link stays the same and shows the new version. */
+export async function PUT(req: Request, { params }: Ctx) {
+  const { id } = await params;
+  return salesApi(async () => {
+    if (!isUuid(id)) return null;
+    const existing = await getOffer(id);
+    if (!existing) return null;
+    const body = await jsonBody(req);
+    if (!body.data || typeof body.data !== "object") throw new BadRequest("Nedostaje ponuda.");
+    const data = clientOffer(body.data as Offer);
+    const fileOnly = body.fileOnly === true && Boolean(existing.fileName);
+    const title = `${data.car.brand} ${data.car.model}`.trim().slice(0, 200);
+    if (!title && !fileOnly) throw new BadRequest("Upišite marku i model vozila.");
+    let photo: string | null | undefined;
+    if (body.photo === null) photo = null;
+    else if (typeof body.photo === "string") {
+      if (!PHOTO.test(body.photo) || body.photo.length > 3_000_000) throw new BadRequest("Fotografija je prevelika ili nije JPG/PNG.");
+      photo = body.photo;
+    }
+    await updateOfferContent(id, {
+      offerNumber: data.offerNumber,
+      title: title || existing.fileName || "Ponuda",
+      monthlyRateEur: data.monthlyRateEur,
+      rateSuffix: data.rateSuffix,
+      data,
+      photo,
+      fileOnly,
+    });
+    return { offer: await getOffer(id) };
+  });
+}
 
 /**
  * Sets the outcome of an offer. Accepting it marks the lead as won and, the first time,

@@ -123,6 +123,9 @@ export default function SalesPanel() {
       setTab("leads");
       setOpen({ kind: "lead", id: leadId, offerId: params.get("offer") ?? undefined });
       window.history.replaceState(null, "", "/sales");
+    } else if (params.get("tab") === "offers") {
+      setTab("offers");
+      window.history.replaceState(null, "", "/sales");
     }
   }, []);
 

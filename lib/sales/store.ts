@@ -476,12 +476,15 @@ function toOffer(r: Row): LeadOffer {
     companyName: s(r.company_name),
     channel: (r.channel as string | null) ?? null,
     direction: (r.direction as string | null) ?? null,
+    origin: s(r.origin) || "asistent",
+    fileName: (r.file_name as string | null) ?? null,
+    fileOnly: Boolean(r.file_only),
   };
 }
 
 const OFFER_SELECT = `
   select o.id, o.token, o.offer_number, o.title, o.monthly_rate_eur, o.rate_suffix, o.created_by, o.created_at, o.sent_at,
-    o.status, o.view_count, o.last_viewed_at, o.decided_at, o.lost_reason, o.lead_id,
+    o.status, o.view_count, o.last_viewed_at, o.decided_at, o.lost_reason, o.lead_id, o.origin, o.file_name, o.file_only,
     l.first_name, l.last_name, l.email, l.company_name, l.channel, l.direction
   from sales_offers o left join sales_leads l on l.id = o.lead_id`;
 
@@ -529,7 +532,8 @@ export async function recordOfferView(token: string): Promise<void> {
 }
 
 export async function createOfferRow(o: {
-  leadId: string;
+  leadId: string | null;
+  origin?: string;
   token: string;
   offerNumber: string;
   title: string;
@@ -540,9 +544,9 @@ export async function createOfferRow(o: {
   createdBy: string;
 }): Promise<LeadOffer> {
   const rows = await query(
-    `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by)
-     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9) returning id`,
-    [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy],
+    `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by, origin)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10) returning id`,
+    [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy, o.origin ?? "asistent"],
   );
   return (await getOffer(s(rows[0].id)))!;
 }
@@ -555,9 +559,50 @@ export async function markOfferSent(offerId: string): Promise<void> {
 }
 
 /** The stored offer behind a public link, or null for an unknown token. */
-export async function getOfferByToken(token: string): Promise<{ data: unknown; photo: string | null } | null> {
-  const rows = await query<{ data: unknown; photo: string | null }>("select data, photo from sales_offers where token = $1", [token]);
+export async function getOfferByToken(
+  token: string,
+): Promise<{ data: unknown; photo: string | null; title: string; fileName: string | null; fileOnly: boolean } | null> {
+  const rows = await query("select data, photo, title, file_name, file_only from sales_offers where token = $1", [token]);
+  const r = rows[0];
+  return r
+    ? { data: r.data, photo: (r.photo as string | null) ?? null, title: s(r.title), fileName: (r.file_name as string | null) ?? null, fileOnly: Boolean(r.file_only) }
+    : null;
+}
+
+/** Everything the offer editor shows. */
+export async function getOfferContent(offerId: string): Promise<{ data: unknown; photo: string | null } | null> {
+  const rows = await query<{ data: unknown; photo: string | null }>("select data, photo from sales_offers where id = $1", [offerId]);
   return rows[0] ?? null;
+}
+
+/** Saves an edited offer. `photo` undefined keeps the stored photo, null removes it. */
+export async function updateOfferContent(
+  offerId: string,
+  o: { offerNumber: string; title: string; monthlyRateEur: number; rateSuffix: string; data: unknown; photo: string | null | undefined; fileOnly: boolean },
+): Promise<void> {
+  await query(
+    `update sales_offers set offer_number = $2, title = $3, monthly_rate_eur = $4, rate_suffix = $5, data = $6::jsonb,
+       photo = case when $7 then $8 else photo end, file_only = $9 and file_name is not null
+     where id = $1`,
+    [offerId, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo !== undefined, o.photo ?? null, o.fileOnly],
+  );
+}
+
+/** Attaches a ready-made file to an offer, or removes it with null. */
+export async function setOfferFile(offerId: string, file: { name: string; type: string; data: Buffer } | null): Promise<void> {
+  await query(
+    `update sales_offers set file_name = $2, file_type = $3, file_data = $4, file_only = file_only and $2::text is not null where id = $1`,
+    [offerId, file?.name ?? null, file?.type ?? null, file?.data ?? null],
+  );
+}
+
+export async function getOfferFile(where: { token: string } | { id: string }): Promise<{ name: string; type: string; data: Buffer } | null> {
+  const rows = await query<{ file_name: string | null; file_type: string | null; file_data: Buffer | null }>(
+    `select file_name, file_type, file_data from sales_offers where ${"token" in where ? "token" : "id"} = $1`,
+    ["token" in where ? where.token : where.id],
+  );
+  const r = rows[0];
+  return r?.file_name && r.file_data ? { name: r.file_name, type: r.file_type ?? "application/octet-stream", data: r.file_data } : null;
 }
 
 /* ---------- replies ---------- */

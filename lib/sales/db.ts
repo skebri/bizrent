@@ -174,6 +174,13 @@ alter table sales_offers add column if not exists lost_reason text not null defa
 alter table sales_offers add column if not exists rental_id uuid references sales_rentals(id) on delete set null;
 update sales_offers set status = 'poslata' where status = 'nacrt' and sent_at is not null;
 
+-- Offers written by hand or sent as a ready-made file.
+alter table sales_offers add column if not exists origin text not null default 'asistent';
+alter table sales_offers add column if not exists file_name text;
+alter table sales_offers add column if not exists file_type text;
+alter table sales_offers add column if not exists file_data bytea;
+alter table sales_offers add column if not exists file_only boolean not null default false;
+
 create table if not exists sales_state (
   key text primary key,
   value jsonb not null,

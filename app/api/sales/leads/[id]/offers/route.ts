@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { requireEmployee } from "@/auth";
-import { sanitizeOffer } from "@/lib/offer-input";
+import { clientOffer } from "@/lib/offer-input";
 import { BadRequest, isUuid, jsonBody, salesApi } from "@/lib/sales/http";
 import { createOfferRow, getLead, listLeadOffers } from "@/lib/sales/store";
 import type { Offer } from "@/lib/types";
@@ -19,12 +19,9 @@ export async function POST(req: Request, { params }: Ctx) {
     if (!isUuid(id) || !(await getLead(id))) return null;
     const body = await jsonBody(req);
     if (!body.offer || typeof body.offer !== "object") throw new BadRequest("Nedostaje ponuda.");
-    const clean = sanitizeOffer(body.offer as Offer);
-    if (!clean.car.brand || clean.summary.length === 0 || !Number.isFinite(clean.monthlyRateEur)) {
-      throw new BadRequest("Ponuda nije potpuna.");
-    }
     // The stored copy is what the client sees, so the internal cost build-up is left out.
-    const offer: Offer = { ...clean, costLines: [], calculatedMonthlyEur: clean.monthlyRateEur, rateOverridden: false, isDraft: false };
+    const offer = clientOffer(body.offer as Offer);
+    if (!offer.car.brand || offer.summary.length === 0) throw new BadRequest("Ponuda nije potpuna.");
     const photo =
       typeof body.photo === "string" && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(body.photo) && body.photo.length < 3_000_000
         ? body.photo
