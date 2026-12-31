@@ -4,29 +4,36 @@ import { useCallback, useEffect, useState } from "react";
 import { leadName, type Lead, type LeadMessage, type LeadOffer, type SendRoutes } from "@/lib/sales/types";
 import { DdBadge, ErrorNote, KindBadge, api, eur, fmtDateTime, inputClass, primaryButton, secondaryButton } from "./ui";
 
-function offerEmail(lead: Lead, offer: LeadOffer): string {
-  const link = `${window.location.origin}/o/${offer.token}`;
-  const rate = offer.monthlyRateEur != null ? `, mesečna rata ${eur(offer.monthlyRateEur)} ${offer.rateSuffix}`.trimEnd() : "";
+const rateText = (offer: LeadOffer) => (offer.monthlyRateEur != null ? `, mesečna rata ${eur(offer.monthlyRateEur)} ${offer.rateSuffix}`.trimEnd() : "");
+
+function offerEmail(lead: Lead, offers: LeadOffer[]): string {
+  const link = (offer: LeadOffer) => `${window.location.origin}/o/${offer.token}`;
+  const body =
+    offers.length === 1
+      ? `hvala na javljanju. Pripremili smo ponudu za ${offers[0].title}${rateText(offers[0])}. Možete je pogledati i sačuvati na ovom linku:\n${link(offers[0])}`
+      : `hvala na javljanju. Pripremili smo ${offers.length} ${offers.length < 5 ? "ponude" : "ponuda"} koje možete pogledati i sačuvati na ovim linkovima:\n\n` +
+        offers.map((o, i) => `${i + 1}. ${o.title}${rateText(o)}\n${link(o)}`).join("\n\n");
   return [
     lead.firstName ? `Poštovani ${lead.firstName},` : "Poštovani,",
-    `hvala na javljanju. Pripremili smo ponudu za ${offer.title}${rate}. Možete je pogledati i sačuvati na ovom linku:\n${link}`,
-    "Stojimo na raspolaganju za sva pitanja i izmene ponude.",
+    body,
+    offers.length === 1 ? "Stojimo na raspolaganju za sva pitanja i izmene ponude." : "Stojimo na raspolaganju za sva pitanja i izmene ponuda.",
     "Srdačan pozdrav,\nBizRent",
   ].join("\n\n");
 }
 
 interface Draft {
-  offerId: string | null;
+  /** Offers the email carries links to; empty for a plain reply. */
+  offerIds: string[];
   channel: "email" | "linkedin";
   subject: string;
   text: string;
 }
 
-const offerDraft = (lead: Lead, offer: LeadOffer): Draft => ({
-  offerId: offer.id,
+const offerDraft = (lead: Lead, offers: LeadOffer[]): Draft => ({
+  offerIds: offers.map((o) => o.id),
   channel: "email",
-  subject: `Ponuda BizRent: ${offer.title}`,
-  text: offerEmail(lead, offer),
+  subject: offers.length === 1 ? `Ponuda BizRent: ${offers[0].title}` : `Ponude BizRent (${offers.length})`,
+  text: offerEmail(lead, offers),
 });
 
 const ROUTE_NOTE = {
@@ -78,8 +85,10 @@ export default function LeadConversation({
     // State is set only after the requests resolve.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load().then((list) => {
-      const offer = composeOfferId ? list.find((o) => o.id === composeOfferId) : undefined;
-      if (live && offer) setDraft(offerDraft(lead, offer));
+      // Several ids, comma-separated, when the assistant made more than one offer for this lead.
+      const ids = composeOfferId ? composeOfferId.split(",") : [];
+      const chosen = ids.map((id) => list.find((o) => o.id === id)).filter((o): o is LeadOffer => Boolean(o));
+      if (live && chosen.length) setDraft(offerDraft(lead, chosen));
     });
     return () => {
       live = false;
@@ -100,7 +109,7 @@ export default function LeadConversation({
         message: draft.text,
         subject: draft.subject || undefined,
         channel: draft.channel,
-        offerId: draft.offerId ?? undefined,
+        offerIds: draft.offerIds.length ? draft.offerIds : undefined,
         manual: viaMailProgram || undefined,
       });
       setDraft(null);
@@ -179,7 +188,14 @@ export default function LeadConversation({
 
       {offers.length > 0 && (
         <div className="mt-4">
-          <div className="mb-1 text-xs font-semibold text-ink-muted">Ponude za ovog leada</div>
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-ink-muted">
+            Ponude za ovog leada
+            {canSend && offers.filter((o) => !o.sentAt).length > 1 && (
+              <button className="text-link hover:underline" onClick={() => setDraft(offerDraft(lead, offers.filter((o) => !o.sentAt).reverse()))}>
+                Pošalji sve neposlate ({offers.filter((o) => !o.sentAt).length}) u jednom mejlu
+              </button>
+            )}
+          </div>
           <ul className="space-y-1.5">
             {offers.map((o) => (
               <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-tile border border-line px-3 py-2 text-sm">
@@ -198,7 +214,7 @@ export default function LeadConversation({
                     Izmeni
                   </a>
                   {canSend && (
-                    <button className="text-link hover:underline" onClick={() => setDraft(offerDraft(lead, o))}>
+                    <button className="text-link hover:underline" onClick={() => setDraft(offerDraft(lead, [o]))}>
                       {o.sentAt ? "Pošalji ponovo" : "Pošalji"}
                     </button>
                   )}
@@ -214,7 +230,7 @@ export default function LeadConversation({
           <div className="mb-1 text-xs font-semibold text-ink-muted">
             {draft.channel === "linkedin"
               ? `LinkedIn poruka za ${leadName(lead)}. Šalje se preko lemlist-a.`
-              : `Mejl za ${lead.email ?? leadName(lead)}${draft.offerId ? " sa linkom ka ponudi" : ""}. ${emailRoute ? ROUTE_NOTE[emailRoute] : ""}`}
+              : `Mejl za ${lead.email ?? leadName(lead)}${draft.offerIds.length > 1 ? ` sa linkovima ka ${draft.offerIds.length} ${draft.offerIds.length < 5 ? "ponude" : "ponuda"}` : draft.offerIds.length ? " sa linkom ka ponudi" : ""}. ${emailRoute ? ROUTE_NOTE[emailRoute] : ""}`}
           </div>
           {draft.channel === "email" && emailRoute !== "lemlist" && (
             <input
@@ -224,7 +240,7 @@ export default function LeadConversation({
               onChange={(e) => setDraft({ ...draft, subject: e.target.value })}
             />
           )}
-          {draft.offerId && lead.ddStatus !== "prosao" && (
+          {draft.offerIds.length > 0 && lead.ddStatus !== "prosao" && (
             <div className="mb-2 rounded-tile bg-warn-soft px-3 py-2 text-xs text-warn">
               {lead.ddStatus === "nije_prosao"
                 ? "Due diligence za ovog leada nije prošao. Proverite da li ponuda treba da ide."
@@ -280,7 +296,7 @@ export default function LeadConversation({
               className={secondaryButton}
               onClick={() => {
                 setSent(false);
-                setDraft({ offerId: null, channel: "email", subject: lastReply?.subject ?? "BizRent", text: "" });
+                setDraft({ offerIds: [], channel: "email", subject: lastReply?.subject ?? "BizRent", text: "" });
               }}
             >
               Odgovori mejlom
@@ -291,7 +307,7 @@ export default function LeadConversation({
               className={secondaryButton}
               onClick={() => {
                 setSent(false);
-                setDraft({ offerId: null, channel: "linkedin", subject: "", text: "" });
+                setDraft({ offerIds: [], channel: "linkedin", subject: "", text: "" });
               }}
             >
               LinkedIn poruka

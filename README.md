@@ -55,6 +55,10 @@ Leads, clients and rentals, stored in Postgres (`DATABASE_URL`; tables are creat
 - Offer for a lead: "Napravi ponudu" opens the assistant with the lead and their message as context (`/?lead=<id>`).
   "Sačuvaj i pošalji" stores the offer (`sales_offers`) and returns to the lead with an email holding a link to
   `/o/<token>`, the client-facing offer page. That page needs no login and never includes the internal cost lines.
+- Several offers for one lead: opened from a lead who wrote something, the assistant reads the message and proposes
+  the offers as buttons (`offer_options` tool in `lib/tools.ts`). It can make several offers in one conversation, and a
+  fleet request sets `vehicleCount` (rate per vehicle plus the monthly total). The bar under the offers saves the chosen
+  ones and returns to the lead with one email holding all the links (`/sales?lead=<id>&offer=<id>,<id>`).
 - Offer editor (`/sales/offers/<id>`, `components/sales/OfferEditor.tsx`): write an offer by hand, change one the
   assistant made, or attach a ready-made file (PDF, Word, Excel, image, up to 4 MB, stored in `sales_offers.file_data`).
   "Izračunaj po cenovniku" fills the form from `lib/pricing.ts`. The client link stays the same after an edit; with

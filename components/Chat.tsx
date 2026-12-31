@@ -2,7 +2,7 @@
 
 import { photoFromDocument } from "@/lib/doc-photo";
 import { useEffect, useRef, useState } from "react";
-import type { CarListing, ChatEvent, Offer } from "@/lib/types";
+import type { CarListing, ChatEvent, ChatOption, Offer } from "@/lib/types";
 import CarGrid from "./CarGrid";
 import OfferCard from "./OfferCard";
 import { buttonClass } from "@/components/ui";
@@ -12,6 +12,7 @@ type Item =
   | { kind: "assistant"; text: string }
   | { kind: "cars"; cars: CarListing[]; searchUrl: string; totalFound: number | null }
   | { kind: "offer"; offer: Offer }
+  | { kind: "options"; question: string; options: ChatOption[] }
   | { kind: "error"; text: string };
 
 const EXAMPLES = [
@@ -106,8 +107,54 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
   }, [items, status]);
 
   const lastOfferIndex = items.findLastIndex((i) => i.kind === "offer");
+  const lastOptionsIndex = items.findLastIndex((i) => i.kind === "options");
 
-  async function send(text: string) {
+  // Offers that can be saved together for the lead: finished ones, the newest version of each vehicle and terms.
+  const photosRef = useRef<Map<number, string | null>>(new Map());
+  const batch = (() => {
+    const latest = new Map<string, { index: number; offer: Offer }>();
+    items.forEach((item, index) => {
+      if (item.kind !== "offer" || item.offer.isDraft) return;
+      const o = item.offer;
+      latest.set(`${o.car.brand}|${o.car.model}|${o.productTitle}|${o.termMonths}|${o.packageName}`, { index, offer: o });
+    });
+    return [...latest.values()];
+  })();
+  const [skipped, setSkipped] = useState<Set<number>>(new Set());
+  const [saving, setSaving] = useState<"idle" | "busy" | "error">("idle");
+  const chosen = batch.filter((b) => !skipped.has(b.index));
+
+  async function saveAll() {
+    if (!lead || chosen.length === 0) return;
+    setSaving("busy");
+    try {
+      const ids: string[] = [];
+      for (const { index, offer } of chosen) {
+        const res = await fetch(`/api/sales/leads/${lead.id}/offers`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ offer, photo: photosRef.current.get(index) ?? null }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        ids.push(((await res.json()) as { offer: { id: string } }).offer.id);
+      }
+      window.location.assign(`/sales?lead=${lead.id}&offer=${ids.join(",")}`);
+    } catch {
+      setSaving("error");
+    }
+  }
+
+  // Opened from a lead who wrote something: the assistant reads it and proposes the offers, without waiting to be asked.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || !lead?.lastReply) return;
+    started.current = true;
+    void send("Pročitaj poruku leada, reci ukratko šta traži i ponudi mi dugmad sa ponudama koje možemo da napravimo.", true);
+    // Runs once, when the page opens for this lead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function send(text: string, silent = false) {
     const files = attachments;
     const trimmed = text.trim() || (files.length > 0 ? "Priložio sam dokumente za ponudu." : "");
     if (!trimmed || busy) return;
@@ -117,7 +164,7 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
     setUploadedBytes((n) => n + files.reduce((sum, f) => sum + f.bytes, 0));
     setBusy(true);
     setStatus("Razmišljam…");
-    setItems((prev) => [...prev, { kind: "user", text: trimmed, files: files.map((f) => f.name) }]);
+    if (!silent) setItems((prev) => [...prev, { kind: "user", text: trimmed, files: files.map((f) => f.name) }]);
     // The assistant learns who the offer is for from the first message; the employee sees only what they typed.
     const leadContext =
       lead && apiMessages.length === 0
@@ -163,6 +210,10 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
         case "offer":
           setItems((prev) => [...prev, { kind: "offer", offer: event.offer }]);
           setStatus("Razmišljam…");
+          break;
+        case "options":
+          setItems((prev) => [...prev, { kind: "options", question: event.question, options: event.options }]);
+          setStatus("");
           break;
         case "error":
           setItems((prev) => [...prev, { kind: "error", text: event.message }]);
@@ -243,6 +294,8 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
     setUploadError("");
     setDocPhoto(null);
     setItems([]);
+    setSkipped(new Set());
+    photosRef.current.clear();
     setApiMessages([]);
     listingsRef.current.clear();
   }
@@ -270,7 +323,7 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
             </div>
           )}
 
-          {items.length === 0 && (
+          {items.length === 0 && !(lead?.lastReply && busy) && (
             <div className="no-print rounded-card border border-card-line bg-white p-6">
               <h2 className="text-xl font-medium tracking-tight">Nova ponuda</h2>
               <p className="mt-1 text-sm text-ink-muted">
@@ -328,7 +381,38 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
             }
             if (item.kind === "offer") {
               return (
-                <OfferCard key={index} offer={item.offer} printable={index === lastOfferIndex} leadId={lead?.id} leadName={lead?.name} documentPhoto={docPhoto} />
+                <OfferCard
+                  key={index}
+                  offer={item.offer}
+                  printable={index === lastOfferIndex}
+                  leadId={lead?.id}
+                  leadName={lead?.name}
+                  documentPhoto={docPhoto}
+                  onPhoto={(photo) => photosRef.current.set(index, photo)}
+                />
+              );
+            }
+            if (item.kind === "options") {
+              // Only the newest set of buttons is live; older ones stay as a record of what was offered.
+              const live = index === lastOptionsIndex && index === items.length - 1 && !busy;
+              return (
+                <div key={index} className="no-print rounded-card border border-card-line bg-white p-4">
+                  {item.question && <div className="mb-3 text-sm font-semibold text-ink">{item.question}</div>}
+                  <div className="flex flex-wrap gap-2">
+                    {item.options.map((option, i) => (
+                      <button
+                        key={i}
+                        disabled={!live}
+                        title={option.message}
+                        onClick={() => send(option.message)}
+                        className={`${buttonClass(i === 0 ? "primary" : "secondary")} text-left disabled:opacity-50`}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  {live && <div className="mt-2 text-xs text-ink-muted">Ili napišite svojim rečima šta treba.</div>}
+                </div>
               );
             }
             return (
@@ -337,6 +421,44 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
               </div>
             );
           })}
+
+          {lead && batch.length > 1 && !busy && (
+            <div className="no-print rounded-card border border-accent/40 bg-mint p-4">
+              <div className="text-sm font-semibold text-ink">Ponude za {lead.name}</div>
+              <ul className="mt-2 space-y-1.5">
+                {batch.map(({ index, offer }) => (
+                  <li key={index}>
+                    <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={!skipped.has(index)}
+                        onChange={(e) =>
+                          setSkipped((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.delete(index);
+                            else next.add(index);
+                            return next;
+                          })
+                        }
+                      />
+                      <span>
+                        <b>
+                          {offer.car.brand} {offer.car.model}
+                        </b>{" "}
+                        · {offer.productTitle} · {offer.termMonths} mes · {offer.monthlyRateEur} € {offer.rateSuffix}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button className={buttonClass("primary")} disabled={saving === "busy" || chosen.length === 0} onClick={saveAll}>
+                  {saving === "busy" ? "Čuvam…" : `Sačuvaj ${chosen.length === batch.length ? "sve" : "izabrane"} (${chosen.length}) i pošalji u jednom mejlu`}
+                </button>
+                {saving === "error" && <span className="text-sm text-danger">Ponude nisu sačuvane. Pokušajte ponovo.</span>}
+              </div>
+            </div>
+          )}
 
           {busy && status && <div className="no-print animate-pulse text-sm text-ink-muted">{status}</div>}
           <div ref={bottomRef} />

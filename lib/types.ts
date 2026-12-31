@@ -88,10 +88,17 @@ export interface Offer {
 }
 
 /** Events streamed from /api/chat to the browser, one JSON object per line. */
+/** A button the assistant offers; clicking it sends `message` as the employee's next message. */
+export interface ChatOption {
+  label: string;
+  message: string;
+}
+
 export type ChatEvent =
   | { type: "text"; delta: string }
   | { type: "status"; text: string }
   | { type: "cars"; cars: CarListing[]; searchUrl: string; totalFound: number | null }
   | { type: "offer"; offer: Offer }
+  | { type: "options"; question: string; options: ChatOption[] }
   | { type: "error"; message: string }
   | { type: "done"; messages: unknown[] };

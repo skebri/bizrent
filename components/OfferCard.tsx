@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import type { Offer } from "@/lib/types";
 
 const eur = (n: number) => n.toLocaleString("sr-RS", { maximumFractionDigits: 2 }) + " €";
@@ -150,6 +150,7 @@ export default function OfferCard({
   leadId,
   leadName,
   documentPhoto,
+  onPhoto,
 }: {
   offer: Offer;
   printable: boolean;
@@ -158,11 +159,18 @@ export default function OfferCard({
   leadName?: string;
   /** Vehicle photo found in an uploaded quote. Used when the car has no listing photo. */
   documentPhoto?: string | null;
+  /** Tells the chat which photo this card ended up with, for saving several offers at once. */
+  onPhoto?: (photo: string | null) => void;
 }) {
   const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo" | "save-error">("idle");
   const [chosenPhoto, setPhoto] = useState<string | null>(null);
   const photo = chosenPhoto ?? (offer.car.imageUrl ? null : (documentPhoto ?? null));
   const photoRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    onPhoto?.(photo);
+    // Only the photo itself matters here; the callback is recreated on every render of the chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo]);
 
   async function choosePhoto(file: File | undefined) {
     if (!file) return;
