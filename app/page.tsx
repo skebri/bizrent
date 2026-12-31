@@ -20,7 +20,7 @@ export default async function Home() {
             await signOut({ redirectTo: "/login" });
           }}
         >
-          <span className="hidden text-slate-300 sm:inline">{session.user?.email}</span>
+          <span className="hidden text-slate-300 sm:inline">{session.user?.name ?? session.user?.email}</span>
           <button className="rounded-lg border border-white/20 px-3 py-1.5 hover:bg-white/10">Odjava</button>
         </form>
       </header>
