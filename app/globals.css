@@ -36,6 +36,44 @@
   --shadow-card: 0 1px 0 #102b3e0f, 0 10px 30px -14px #102b3e33;
 }
 
+/*
+ * Everything is sized in rem, so the root size scales the whole interface.
+ * Wider windows get a larger base: a 27" UHD monitor is 2560 px wide at 150 % system scaling and 3840 px at 100 %.
+ */
+html {
+  font-size: 16px;
+}
+@media (min-width: 1536px) {
+  html {
+    font-size: 17px;
+  }
+}
+@media (min-width: 1920px) {
+  html {
+    font-size: 18px;
+  }
+}
+@media (min-width: 2400px) {
+  html {
+    font-size: 21px;
+  }
+}
+@media (min-width: 3000px) {
+  html {
+    font-size: 26px;
+  }
+}
+@media (min-width: 3600px) {
+  html {
+    font-size: 30px;
+  }
+}
+@media print {
+  html {
+    font-size: 16px;
+  }
+}
+
 body {
   background: var(--color-surface);
   color: var(--color-ink);
