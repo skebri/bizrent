@@ -1,5 +1,5 @@
 import { query } from "./db";
-import type { Client, Lead, LeadOffer, LeadActivity, LeadStage, Overview, Rental, RentalEvent } from "./types";
+import type { Client, FunnelRow, Lead, LeadOffer, LeadActivity, LeadStage, Overview, Rental, RentalEvent, SalesStats } from "./types";
 import { LEAD_STAGES } from "./types";
 
 type Row = Record<string, unknown>;
@@ -603,6 +603,89 @@ export async function getOfferFile(where: { token: string } | { id: string }): P
   );
   const r = rows[0];
   return r?.file_name && r.file_data ? { name: r.file_name, type: r.file_type ?? "application/octet-stream", data: r.file_data } : null;
+}
+
+/* ---------- statistics ---------- */
+
+const FUNNEL = (group: string, where: string) => `
+  with l as (
+    select l.id, l.channel, l.direction, l.lemlist_campaign_name, l.stage, l.last_reply_at,
+      least(l.created_at, (select min(a.created_at) from sales_activities a where a.lead_id = l.id)) as started
+    from sales_leads l
+  ), o as (
+    select lead_id, count(sent_at) as sent, min(created_at) as first_offer,
+      coalesce(sum(monthly_rate_eur) filter (where status = 'prihvacena'), 0) as eur
+    from sales_offers where lead_id is not null group by lead_id
+  )
+  select ${group}, count(*) as leads, count(l.last_reply_at) as replied, count(o.lead_id) as offered,
+    count(*) filter (where o.sent > 0) as sent, count(*) filter (where l.stage = 'dobijen') as won,
+    coalesce(sum(o.eur), 0) as eur,
+    avg(extract(epoch from o.first_offer - l.started) / 86400) filter (where o.first_offer is not null) as days_to_offer
+  from l left join o on o.lead_id = l.id
+  where ($1::timestamptz is null or l.started >= $1) ${where}
+  group by ${group} order by count(*) desc limit 200`;
+
+function toFunnel(r: Row, key: string): FunnelRow {
+  return {
+    key: (r[key] as string | null) ?? null,
+    direction: (r.direction as string | null) ?? null,
+    leads: Number(r.leads),
+    replied: Number(r.replied),
+    offered: Number(r.offered),
+    sent: Number(r.sent),
+    won: Number(r.won),
+    wonMonthlyEur: Number(r.eur),
+    daysToOffer: r.days_to_offer == null ? null : Math.max(0, Number(r.days_to_offer)),
+  };
+}
+
+/**
+ * Sales statistics since `from` (null for everything). A lead counts from its first contact:
+ * the earliest lemlist activity, or the day it was entered.
+ */
+export async function salesStats(from: Date | null): Promise<SalesStats> {
+  const since = [from];
+  const [channels, campaigns, offers, lost, origins] = await Promise.all([
+    query(FUNNEL("l.channel, l.direction", ""), since),
+    query(FUNNEL("l.lemlist_campaign_name", "and l.lemlist_campaign_name is not null"), since),
+    query(
+      `select count(*) as made, count(sent_at) as sent, count(*) filter (where view_count > 0) as opened,
+         count(*) filter (where status = 'prihvacena') as accepted, count(*) filter (where status = 'odbijena') as rejected,
+         coalesce(sum(monthly_rate_eur) filter (where status = 'prihvacena'), 0) as eur,
+         avg(extract(epoch from decided_at - sent_at) / 86400) filter (where decided_at is not null and sent_at is not null) as days,
+         count(*) filter (where status = 'poslata' and sent_at < now() - interval '7 days') as waiting
+       from sales_offers where ($1::timestamptz is null or created_at >= $1)`,
+      since,
+    ),
+    query(
+      `select lost_reason, count(*) as n from sales_offers
+       where status = 'odbijena' and ($1::timestamptz is null or created_at >= $1) group by lost_reason order by count(*) desc`,
+      since,
+    ),
+    query(
+      `select case when file_only then 'fajl' else origin end as origin, count(*) as made,
+         count(*) filter (where status = 'prihvacena') as accepted
+       from sales_offers where ($1::timestamptz is null or created_at >= $1) group by 1 order by count(*) desc`,
+      since,
+    ),
+  ]);
+  const o = offers[0] ?? {};
+  return {
+    channels: channels.map((r) => toFunnel(r, "channel")),
+    campaigns: campaigns.map((r) => toFunnel(r, "lemlist_campaign_name")),
+    offers: {
+      made: Number(o.made ?? 0),
+      sent: Number(o.sent ?? 0),
+      opened: Number(o.opened ?? 0),
+      accepted: Number(o.accepted ?? 0),
+      rejected: Number(o.rejected ?? 0),
+      acceptedMonthlyEur: Number(o.eur ?? 0),
+      daysToDecision: o.days == null ? null : Math.max(0, Number(o.days)),
+      waitingOverWeek: Number(o.waiting ?? 0),
+    },
+    lostReasons: lost.map((r) => ({ reason: s(r.lost_reason) || "Bez razloga", count: Number(r.n) })),
+    origins: origins.map((r) => ({ origin: s(r.origin), made: Number(r.made), accepted: Number(r.accepted) })),
+  };
 }
 
 /* ---------- replies ---------- */

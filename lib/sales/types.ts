@@ -344,3 +344,40 @@ export const activityLabel = (type: string | null | undefined): string =>
 
 export const leadName = (l: Pick<Lead, "firstName" | "lastName" | "email" | "companyName">): string =>
   [l.firstName, l.lastName].filter(Boolean).join(" ") || l.email || l.companyName || "Bez imena";
+
+/** One row of the sales funnel: leads from one source and how far they got. */
+export interface FunnelRow {
+  /** Channel id or campaign name, depending on the table. */
+  key: string | null;
+  direction: string | null;
+  leads: number;
+  replied: number;
+  /** Leads that got at least one offer. */
+  offered: number;
+  /** Leads that were sent at least one offer. */
+  sent: number;
+  won: number;
+  /** Monthly rate of the accepted offers. */
+  wonMonthlyEur: number;
+  /** Average days from the first contact with the lead to the first offer. */
+  daysToOffer: number | null;
+}
+
+export interface SalesStats {
+  channels: FunnelRow[];
+  campaigns: FunnelRow[];
+  offers: {
+    made: number;
+    sent: number;
+    opened: number;
+    accepted: number;
+    rejected: number;
+    acceptedMonthlyEur: number;
+    /** Average days from sending an offer to its outcome. */
+    daysToDecision: number | null;
+    /** Sent more than 7 days ago and still without an outcome. */
+    waitingOverWeek: number;
+  };
+  lostReasons: { reason: string; count: number }[];
+  origins: { origin: string; made: number; accepted: number }[];
+}

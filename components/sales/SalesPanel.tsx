@@ -23,13 +23,15 @@ import ClientDrawer from "./ClientDrawer";
 import LeadDrawer from "./LeadDrawer";
 import OffersTab from "./OffersTab";
 import RentalDrawer from "./RentalDrawer";
+import StatsTab from "./StatsTab";
 import { LEVEL_TEXT, LEVEL_TONE, Badge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
 
-type Tab = "overview" | "leads" | "offers" | "clients" | "rentals" | "deadlines";
+type Tab = "overview" | "leads" | "offers" | "stats" | "clients" | "rentals" | "deadlines";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Pregled" },
   { id: "leads", label: "Leadovi" },
   { id: "offers", label: "Ponude" },
+  { id: "stats", label: "Statistika" },
   { id: "clients", label: "Klijenti" },
   { id: "rentals", label: "Najmovi" },
   { id: "deadlines", label: "Rokovi" },
@@ -586,6 +588,8 @@ export default function SalesPanel() {
               )}
             </>
           )}
+
+          {tab === "stats" && <StatsTab />}
 
           {tab === "offers" && (
             <OffersTab

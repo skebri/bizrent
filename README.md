@@ -39,6 +39,8 @@ Leads, clients and rentals, stored in Postgres (`DATABASE_URL`; tables are creat
   assistant made, or attach a ready-made file (PDF, Word, Excel, image, up to 4 MB, stored in `sales_offers.file_data`).
   "Izračunaj po cenovniku" fills the form from `lib/pricing.ts`. The client link stays the same after an edit; with
   "samo fajl" the link shows only a download page (`/o/<token>/file`).
+- Statistics tab (`components/sales/StatsTab.tsx`, `salesStats` in `lib/sales/store.ts`): the funnel per channel and
+  per lemlist campaign (leads, replies, offers, deals), offer outcomes, reasons for rejection, for a chosen period.
 - The assistant can search the internet (Anthropic's web search tool, declared in `lib/tools.ts`). It has to be
   enabled for the organisation in the Claude Console and is billed per search on top of tokens.
 
