@@ -2,6 +2,38 @@
 
 @theme inline {
   --font-sans: var(--font-geist-sans);
+  --font-brand: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Brand tokens, taken from the public site bizrent.rs. Use these instead of raw colors. */
+@theme {
+  --color-navy: #073c63;
+  --color-navy-deep: #021a69;
+  --color-panel: #0e2c43;
+  --color-panel-2: #123553;
+  --color-panel-text: #d6e0e6;
+  --color-ink: #102b3e;
+  --color-ink-muted: #607180;
+  --color-green: #1dd1a1;
+  --color-green-ink: #031e31;
+  --color-accent: #3dc799;
+  --color-mint: #e8f7f1;
+  --color-surface: #f3f5f7;
+  --color-field: #fbfcfc;
+  --color-line: #dce4e9;
+  --color-card-line: #dfe5e7;
+  --color-chip: #e2e8f0;
+  --color-link: #2d62ff;
+  --color-danger: #b42318;
+  --color-danger-soft: #fdecea;
+  --color-warn: #8a5a00;
+  --color-warn-soft: #fdf3d8;
+
+  --radius-tile: 0.625rem;
+  --radius-box: 1rem;
+  --radius-card: 1.25rem;
+
+  --shadow-card: 0 1px 0 #102b3e0f, 0 10px 30px -14px #102b3e33;
 }
 
 body {
