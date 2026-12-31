@@ -1,5 +1,5 @@
 import { query } from "./db";
-import type { Client, Lead, LeadActivity, LeadStage, Overview, Rental, RentalEvent } from "./types";
+import type { Client, Lead, LeadOffer, LeadActivity, LeadStage, Overview, Rental, RentalEvent } from "./types";
 import { LEAD_STAGES } from "./types";
 
 type Row = Record<string, unknown>;
@@ -35,6 +35,8 @@ function toLead(r: Row): Lead {
     emailStatus: (r.email_status as string | null) ?? null,
     lastActivityAt: iso(r.last_activity_at),
     lastActivityType: (r.last_activity_type as string | null) ?? null,
+    lastReplyAt: iso(r.last_reply_at),
+    lastReplyText: (r.last_reply_text as string | null) ?? null,
     syncError: (r.sync_error as string | null) ?? null,
     createdAt: iso(r.created_at) ?? "",
     updatedAt: iso(r.updated_at) ?? "",
@@ -433,4 +435,102 @@ export async function overviewNumbers(): Promise<Omit<Overview, "campaigns" | "s
       leadName: [s(r.first_name), s(r.last_name)].filter(Boolean).join(" ") || s(r.email) || s(r.company_name) || "Bez imena",
     })),
   };
+}
+
+/* ---------- offers ---------- */
+
+function toOffer(r: Row): LeadOffer {
+  return {
+    id: s(r.id),
+    token: s(r.token),
+    offerNumber: s(r.offer_number),
+    title: s(r.title),
+    monthlyRateEur: num(r.monthly_rate_eur),
+    rateSuffix: s(r.rate_suffix),
+    createdBy: s(r.created_by),
+    createdAt: iso(r.created_at) ?? "",
+    sentAt: iso(r.sent_at),
+  };
+}
+
+const OFFER_COLUMNS = "id, token, offer_number, title, monthly_rate_eur, rate_suffix, created_by, created_at, sent_at";
+
+export async function listLeadOffers(leadId: string): Promise<LeadOffer[]> {
+  const rows = await query(`select ${OFFER_COLUMNS} from sales_offers where lead_id = $1 order by created_at desc limit 50`, [leadId]);
+  return rows.map(toOffer);
+}
+
+export async function getLeadOffer(leadId: string, offerId: string): Promise<LeadOffer | null> {
+  const rows = await query(`select ${OFFER_COLUMNS} from sales_offers where lead_id = $1 and id = $2`, [leadId, offerId]);
+  return rows[0] ? toOffer(rows[0]) : null;
+}
+
+export async function createOfferRow(o: {
+  leadId: string;
+  token: string;
+  offerNumber: string;
+  title: string;
+  monthlyRateEur: number;
+  rateSuffix: string;
+  data: unknown;
+  photo: string | null;
+  createdBy: string;
+}): Promise<LeadOffer> {
+  const rows = await query(
+    `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9) returning ${OFFER_COLUMNS}`,
+    [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy],
+  );
+  return toOffer(rows[0]);
+}
+
+export async function markOfferSent(offerId: string): Promise<void> {
+  await query("update sales_offers set sent_at = now() where id = $1", [offerId]);
+}
+
+/** The stored offer behind a public link, or null for an unknown token. */
+export async function getOfferByToken(token: string): Promise<{ data: unknown; photo: string | null } | null> {
+  const rows = await query<{ data: unknown; photo: string | null }>("select data, photo from sales_offers where token = $1", [token]);
+  return rows[0] ?? null;
+}
+
+/* ---------- replies ---------- */
+
+export async function lemlistIds(leadId: string): Promise<{ lemlistLeadId: string | null; contactId: string | null } | null> {
+  const rows = await query<{ lemlist_lead_id: string | null; lemlist_contact_id: string | null }>(
+    "select lemlist_lead_id, lemlist_contact_id from sales_leads where id = $1",
+    [leadId],
+  );
+  return rows[0] ? { lemlistLeadId: rows[0].lemlist_lead_id, contactId: rows[0].lemlist_contact_id } : null;
+}
+
+export async function saveContactId(leadId: string, contactId: string): Promise<void> {
+  await query("update sales_leads set lemlist_contact_id = $2 where id = $1", [leadId, contactId]);
+}
+
+/** Records the lead's latest reply. `checkedOnly` just notes that lemlist was asked. */
+export async function saveLastReply(leadId: string, reply: { at: string; text: string } | null): Promise<void> {
+  if (reply) {
+    await query(
+      `update sales_leads set last_reply_at = $2, last_reply_text = $3, reply_checked_at = now()
+       where id = $1 and (last_reply_at is null or last_reply_at <= $2)`,
+      [leadId, reply.at, reply.text.slice(0, 4000)],
+    );
+  }
+  await query("update sales_leads set reply_checked_at = now() where id = $1", [leadId]);
+}
+
+/** Leads with a reply activity newer than the last time their conversation was read. */
+export async function leadsNeedingReplyText(limit: number): Promise<string[]> {
+  const rows = await query<{ id: string }>(
+    `select l.id from sales_leads l
+     join lateral (
+       select max(a.created_at) as at from sales_activities a
+       where a.lead_id = l.id and a.type in ('emailsReplied', 'linkedinReplied')
+     ) r on r.at is not null
+     where l.lemlist_lead_id is not null and (l.reply_checked_at is null or l.reply_checked_at < r.at)
+     order by r.at desc limit $1`,
+    [limit],
+  );
+  return rows.map((r) => r.id);
 }

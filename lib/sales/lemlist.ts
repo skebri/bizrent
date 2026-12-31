@@ -153,3 +153,65 @@ export async function listWebhooks(): Promise<{ _id: string; targetUrl: string }
 export async function addWebhook(targetUrl: string, secret: string): Promise<void> {
   await call("POST", "/hooks", { targetUrl, secret });
 }
+
+export interface LlMessage {
+  _id: string;
+  type: string;
+  createdAt: string;
+  subject?: string;
+  message?: string;
+  text?: string;
+  body?: string;
+  fromEmail?: string;
+  sendUserId?: string;
+  sendUserName?: string;
+  sendUserEmail?: string;
+  sendUserMailboxId?: string;
+}
+
+/** The whole conversation with a contact, across campaigns and channels. */
+export async function getContactMessages(contactId: string): Promise<LlMessage[]> {
+  const all: LlMessage[] = [];
+  for (let skip = 0; skip < 300; skip += 100) {
+    const raw = await call<{ data?: LlMessage[] } | LlMessage[]>(
+      "GET",
+      `/inbox/${encodeURIComponent(contactId)}?limit=100&skip=${skip}`,
+    );
+    const page = Array.isArray(raw) ? raw : (raw?.data ?? []);
+    all.push(...page.filter((m) => m && typeof m._id === "string"));
+    if (page.length < 100) break;
+  }
+  return all;
+}
+
+/** The contact behind a lead, for leads stored before the contact id was known. */
+export async function findContactId(leadId: string): Promise<string | null> {
+  const raw = await call<{ contactId?: string }[] | { contactId?: string }>(
+    "GET",
+    `/leads?version=v2&id=${encodeURIComponent(leadId)}`,
+  );
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  return first?.contactId ?? null;
+}
+
+export interface LlSender {
+  sendUserId: string;
+  sendUserEmail: string;
+  sendUserMailboxId: string;
+}
+
+/** Sends an email from a team mailbox, as a reply in the existing thread when there is one. */
+export async function sendEmail(
+  sender: LlSender,
+  to: { contactId: string; leadId?: string | null },
+  email: { html: string; subject?: string; replyToActivityId?: string },
+): Promise<void> {
+  await call("POST", "/inbox/email", {
+    ...sender,
+    contactId: to.contactId,
+    ...(to.leadId ? { leadId: to.leadId } : {}),
+    ...(email.subject ? { subject: email.subject } : {}),
+    message: email.html,
+    ...(email.replyToActivityId ? { replyToActivityId: email.replyToActivityId } : {}),
+  });
+}

@@ -76,7 +76,15 @@ async function readAttachment(file: File): Promise<Attachment> {
   throw new Error("type");
 }
 
-export default function Chat() {
+export interface ChatLead {
+  id: string;
+  name: string;
+  company: string;
+  /** The lead's latest reply, shown to the employee and given to the assistant as context. */
+  lastReply: string | null;
+}
+
+export default function Chat({ lead }: { lead?: ChatLead | null }) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploadedBytes, setUploadedBytes] = useState(0);
   const [uploadError, setUploadError] = useState("");
@@ -106,12 +114,21 @@ export default function Chat() {
     setBusy(true);
     setStatus("Razmišljam…");
     setItems((prev) => [...prev, { kind: "user", text: trimmed, files: files.map((f) => f.name) }]);
+    // The assistant learns who the offer is for from the first message; the employee sees only what they typed.
+    const leadContext =
+      lead && apiMessages.length === 0
+        ? `Ponuda se pravi za leada iz prodajnog panela. Klijent na ponudi: ${lead.company || lead.name}` +
+          (lead.company && lead.name ? ` (kontakt: ${lead.name})` : "") +
+          "." +
+          (lead.lastReply ? `\nPoruka koju je lead poslao:\n"""\n${lead.lastReply.slice(0, 3000)}\n"""` : "") +
+          "\n\nZahtev zaposlenog:\n"
+        : "";
     const content =
       files.length === 0
-        ? trimmed
+        ? leadContext + trimmed
         : [
             ...files.flatMap((f) => [{ type: "text", text: `Priložen dokument: ${f.name}` }, f.block]),
-            { type: "text", text: trimmed },
+            { type: "text", text: leadContext + trimmed },
           ];
     const outgoing = [...apiMessages, { role: "user", content }];
 
@@ -228,6 +245,25 @@ export default function Chat() {
     <div className="print-flow flex min-h-0 flex-1 flex-col">
       <div className="print-flow flex-1 overflow-y-auto">
         <div className="print-flow mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-6">
+          {lead && (
+            <div className="no-print rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  Ponuda za leada: <b>{lead.name}</b>
+                  {lead.company && lead.company !== lead.name && <> · {lead.company}</>}
+                </div>
+                <a href={`/sales?lead=${lead.id}`} className="font-semibold text-blue-700 hover:underline">
+                  Nazad na lead
+                </a>
+              </div>
+              {lead.lastReply && (
+                <blockquote className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap border-l-2 border-blue-300 pl-3 text-slate-700">
+                  {lead.lastReply}
+                </blockquote>
+              )}
+            </div>
+          )}
+
           {items.length === 0 && (
             <div className="no-print rounded-2xl border border-slate-200 bg-white p-6">
               <h2 className="text-lg font-bold">Nova ponuda</h2>
@@ -285,7 +321,9 @@ export default function Chat() {
               );
             }
             if (item.kind === "offer") {
-              return <OfferCard key={index} offer={item.offer} printable={index === lastOfferIndex} />;
+              return (
+                <OfferCard key={index} offer={item.offer} printable={index === lastOfferIndex} leadId={lead?.id} leadName={lead?.name} />
+              );
             }
             return (
               <div key={index} className="no-print rounded-xl bg-red-50 p-3 text-sm text-red-700">

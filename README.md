@@ -30,6 +30,11 @@ Leads, clients and rentals, stored in Postgres (`DATABASE_URL`; tables are creat
     (the only fields its API lets you change).
   - A lead's status follows lemlist until someone sets it by hand in the panel.
 - Clients and rentals live only in the panel.
+- Lead conversation: `lib/sales/messages.ts` reads the lead's messages from the lemlist inbox (shown as text only) and
+  sends replies from the mailbox that last wrote to the lead.
+- Offer for a lead: "Napravi ponudu" opens the assistant with the lead and their message as context (`/?lead=<id>`).
+  "Sačuvaj i pošalji" stores the offer (`sales_offers`) and returns to the lead with an email holding a link to
+  `/o/<token>`, the client-facing offer page. That page needs no login and never includes the internal cost lines.
 
 ## Environment variables
 
