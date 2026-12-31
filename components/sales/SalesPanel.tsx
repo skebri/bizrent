@@ -6,6 +6,8 @@ import {
   LEAD_CHANNELS,
   LEAD_DIRECTIONS,
   LEAD_STAGES,
+  DD_STATUSES,
+  PERSON_KINDS,
   channelLabel,
   RENTAL_STATUSES,
   RENTAL_TYPES,
@@ -23,13 +25,15 @@ import ClientDrawer from "./ClientDrawer";
 import LeadDrawer from "./LeadDrawer";
 import OffersTab from "./OffersTab";
 import RentalDrawer from "./RentalDrawer";
-import { LEVEL_TEXT, LEVEL_TONE, Badge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
+import StatsTab from "./StatsTab";
+import { LEVEL_TEXT, LEVEL_TONE, Badge, DdBadge, KindBadge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
 
-type Tab = "overview" | "leads" | "offers" | "clients" | "rentals" | "deadlines";
+type Tab = "overview" | "leads" | "offers" | "stats" | "clients" | "rentals" | "deadlines";
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Pregled" },
   { id: "leads", label: "Leadovi" },
   { id: "offers", label: "Ponude" },
+  { id: "stats", label: "Statistika" },
   { id: "clients", label: "Klijenti" },
   { id: "rentals", label: "Najmovi" },
   { id: "deadlines", label: "Rokovi" },
@@ -88,6 +92,8 @@ export default function SalesPanel() {
   const [campaignFilter, setCampaignFilter] = useState("");
   const [channelFilter, setChannelFilter] = useState("");
   const [directionFilter, setDirectionFilter] = useState("");
+  const [kindFilter, setKindFilter] = useState("");
+  const [ddFilter, setDdFilter] = useState("");
   const [repliedOnly, setRepliedOnly] = useState(false);
   const [rentalStatusFilter, setRentalStatusFilter] = useState("");
 
@@ -160,6 +166,8 @@ export default function SalesPanel() {
       (!campaignFilter || l.lemlistCampaignName === campaignFilter) &&
       (!channelFilter || (l.channel ?? "none") === channelFilter) &&
       (!directionFilter || l.direction === directionFilter) &&
+      (!kindFilter || l.personKind === kindFilter) &&
+      (!ddFilter || l.ddStatus === ddFilter) &&
       (!repliedOnly || l.lastReplyAt) &&
       matches(search, l.lastReplyText, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName, l.phone),
   );
@@ -407,6 +415,22 @@ export default function SalesPanel() {
             <>
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 {searchBox("Pretraga: ime, firma, email")}
+                <select className={controlClass} value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} aria-label="Vrsta lica">
+                  <option value="">Fizička i pravna lica</option>
+                  {PERSON_KINDS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.label}
+                    </option>
+                  ))}
+                </select>
+                <select className={controlClass} value={ddFilter} onChange={(e) => setDdFilter(e.target.value)} aria-label="Due diligence">
+                  <option value="">Due diligence: svi</option>
+                  {DD_STATUSES.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
                 <select className={controlClass} value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} aria-label="Status">
                   <option value="">Svi statusi</option>
                   {LEAD_STAGES.map((s) => (
@@ -468,12 +492,13 @@ export default function SalesPanel() {
                 </Empty>
               ) : (
                 <div className={tableWrap}>
-                  <table className="w-full min-w-[760px]">
+                  <table className="w-full min-w-[900px]">
                     <thead>
                       <tr>
                         <th className={th}>Lead</th>
                         <th className={th}>Firma</th>
                         <th className={th}>Status</th>
+                        <th className={th}>Due diligence</th>
                         <th className={th}>Izvor</th>
                         <th className={th}>Poslednja aktivnost</th>
                       </tr>
@@ -494,12 +519,19 @@ export default function SalesPanel() {
                               )}
                             </td>
                             <td className={td}>
+                              <div className="mb-0.5">
+                                <KindBadge kind={l.personKind} />
+                              </div>
                               {l.companyName}
                               {l.jobTitle && <div className="text-xs text-ink-muted">{l.jobTitle}</div>}
                             </td>
                             <td className={td}>
                               <Badge tone={stage?.tone}>{stage?.label ?? l.stage}</Badge>
                               {l.syncError && <div className="mt-1 text-xs text-warn">nije poslato u lemlist</div>}
+                            </td>
+                            <td className={td}>
+                              <DdBadge status={l.ddStatus} />
+                              {l.ddCheckedAt && <div className="mt-1 text-xs text-ink-muted">{fmtDate(l.ddCheckedAt)}</div>}
                             </td>
                             <td className={td}>
                               <span className={l.channel ? "" : "text-ink-muted"}>{channelLabel(l.channel)}</span>
@@ -586,6 +618,8 @@ export default function SalesPanel() {
               )}
             </>
           )}
+
+          {tab === "stats" && <StatsTab />}
 
           {tab === "offers" && (
             <OffersTab

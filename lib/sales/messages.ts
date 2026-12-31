@@ -1,6 +1,7 @@
-import { findContactId, getContactMessages, lemlistConfigured, sendEmail, type LlMessage, type LlSender } from "./lemlist";
-import { lemlistIds, saveContactId, saveLastReply } from "./store";
-import type { LeadMessage } from "./types";
+import { findContactId, getContactMessages, LemlistError, lemlistConfigured, sendEmail, sendLinkedin, type LlMessage, type LlSender } from "./lemlist";
+import { mailboxConfigured, sendFromMailbox } from "./mailbox";
+import { addLocalMessage, lemlistIds, listLocalMessages, saveContactId, saveLastReply } from "./store";
+import type { Lead, LeadMessage, MessageVia, SendRoutes } from "./types";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
@@ -50,6 +51,7 @@ function toMessage(m: LlMessage): LeadMessage | null {
     subject: m.subject?.slice(0, 300) ?? null,
     text,
     sender: fromLead ? (m.fromEmail ?? null) : (m.sendUserName ?? m.sendUserEmail ?? null),
+    via: "lemlist",
   };
 }
 
@@ -96,19 +98,91 @@ export function textToEmailHtml(text: string): string {
     .join("");
 }
 
-/** Sends the text to the lead through lemlist, from the mailbox that last wrote to them. */
-export async function sendToLead(leadId: string, text: string, subject: string): Promise<void> {
-  const { raw, contactId, lemlistLeadId } = await loadConversation(leadId);
-  const emails = raw.filter((m) => m.type.startsWith("emails")).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const lastSent = emails.find((m) => m.sendUserId && m.sendUserEmail && m.sendUserMailboxId);
-  if (!lastSent) {
-    throw new NoConversationError("U lemlist-u nema ranijeg mejla ovom leadu, pa nema naloga sa kog bi se poslalo. Pošaljite prvi mejl iz lemlist-a.");
-  }
-  const sender: LlSender = {
-    sendUserId: lastSent.sendUserId!,
-    sendUserEmail: lastSent.sendUserEmail!,
-    sendUserMailboxId: lastSent.sendUserMailboxId!,
+const newestFirst = (raw: LlMessage[]) => [...raw].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+/** The team mailbox that last wrote to the lead; lemlist can only send from a mailbox it already knows. */
+function emailSender(raw: LlMessage[]): LlSender | null {
+  const m = newestFirst(raw).find((x) => x.type.startsWith("emails") && x.sendUserId && x.sendUserEmail && x.sendUserMailboxId);
+  return m ? { sendUserId: m.sendUserId!, sendUserEmail: m.sendUserEmail!, sendUserMailboxId: m.sendUserMailboxId! } : null;
+}
+
+/** The team member whose LinkedIn account talks to the lead, else whoever wrote to them last. */
+function linkedinSender(raw: LlMessage[]): string | null {
+  const sorted = newestFirst(raw).filter((x) => x.sendUserId);
+  return (sorted.find((x) => x.type.startsWith("linkedin")) ?? sorted[0])?.sendUserId ?? null;
+}
+
+function routesFor(lead: Lead, raw: LlMessage[] | null): SendRoutes {
+  const microsoftReady = mailboxConfigured();
+  const viaLemlist = raw && emailSender(raw);
+  return {
+    email: viaLemlist ? "lemlist" : lead.email ? (microsoftReady ? "microsoft" : "mailto") : null,
+    linkedin: Boolean(raw && linkedinSender(raw) && (lead.linkedinUrl || raw.some((m) => m.type.startsWith("linkedin")))),
+    lemlist: Boolean(lead.lemlistLeadId && lemlistConfigured()),
+    microsoftReady,
   };
-  // Replying to the newest email keeps the offer in the thread the lead already knows.
-  await sendEmail(sender, { contactId, leadId: lemlistLeadId }, { html: textToEmailHtml(text), subject: emails[0] ? undefined : subject, replyToActivityId: emails[0]?._id });
+}
+
+type Remote = Awaited<ReturnType<typeof loadConversation>>;
+
+/** Everything said with the lead, from lemlist and from the panel's own record, and the ways to answer. */
+export async function conversationFor(lead: Lead): Promise<{ messages: LeadMessage[]; note: string | null; routes: SendRoutes; remote: Remote | null }> {
+  let remote: Remote | null = null;
+  let note: string | null = null;
+  if (lead.lemlistLeadId) {
+    try {
+      remote = await loadConversation(lead.id);
+    } catch (err) {
+      if (!(err instanceof NoConversationError || err instanceof LemlistError)) throw err;
+      note = err.message;
+    }
+  }
+  const local = await listLocalMessages(lead.id);
+  const messages = [...(remote?.messages ?? []), ...local].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return { messages, note: messages.length ? null : note, routes: routesFor(lead, remote?.raw ?? null), remote };
+}
+
+export interface Outgoing {
+  channel: "email" | "linkedin";
+  text: string;
+  subject: string;
+  author: string;
+  /** True when the seller sent it from their own mail program and the panel only keeps the record. */
+  manual?: boolean;
+}
+
+/**
+ * Sends the text to the lead by the route that fits them: lemlist for leads it knows,
+ * the connected Microsoft mailbox for website and direct-email leads.
+ */
+export async function sendToLead(lead: Lead, out: Outgoing): Promise<MessageVia> {
+  if (out.manual) {
+    await addLocalMessage({ leadId: lead.id, channel: out.channel, via: "rucno", subject: out.subject, body: out.text, author: out.author });
+    return "rucno";
+  }
+  const { routes, remote } = await conversationFor(lead);
+  if (out.channel === "linkedin") {
+    const sendUserId = remote && linkedinSender(remote.raw);
+    if (!routes.linkedin || !remote || !sendUserId) throw new NoConversationError("Za ovog leada nema LinkedIn naloga u lemlist-u sa kog bi se poslalo.");
+    await sendLinkedin(sendUserId, { contactId: remote.contactId, leadId: remote.lemlistLeadId }, out.text.trim());
+    return "lemlist";
+  }
+  if (routes.email === "lemlist" && remote) {
+    const newest = newestFirst(remote.raw).find((m) => m.type.startsWith("emails"));
+    // Replying to the newest email keeps the offer in the thread the lead already knows.
+    await sendEmail(
+      emailSender(remote.raw)!,
+      { contactId: remote.contactId, leadId: remote.lemlistLeadId },
+      { html: textToEmailHtml(out.text), subject: newest ? undefined : out.subject, replyToActivityId: newest?._id },
+    );
+    return "lemlist";
+  }
+  if (routes.email === "microsoft" && lead.email) {
+    await sendFromMailbox(lead.email, out.subject, textToEmailHtml(out.text));
+    await addLocalMessage({ leadId: lead.id, via: "microsoft", subject: out.subject, body: out.text, author: out.author });
+    return "microsoft";
+  }
+  throw new NoConversationError(
+    lead.email ? "Nema povezanog naloga sa kog bi se poslalo. Otvorite mejl u svom programu." : "Lead nema email adresu.",
+  );
 }

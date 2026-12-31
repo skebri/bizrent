@@ -215,3 +215,19 @@ export async function sendEmail(
     ...(email.replyToActivityId ? { replyToActivityId: email.replyToActivityId } : {}),
   });
 }
+
+/** Sends a LinkedIn message from a team member's connected LinkedIn account. */
+export async function sendLinkedin(sendUserId: string, to: { contactId: string; leadId: string }, message: string): Promise<void> {
+  await call("POST", "/inbox/linkedin", { sendUserId, leadId: to.leadId, contactId: to.contactId, message });
+}
+
+export type LlLeadMark = "interested" | "notinterested" | "pause" | "resume";
+
+/**
+ * Marks a lead in lemlist. Interested and not interested apply across campaigns;
+ * pause and resume stop and restart the campaign's automatic steps for this lead only.
+ */
+export async function markLead(leadId: string, mark: LlLeadMark): Promise<void> {
+  const path = { interested: "interested", notinterested: "notinterested", pause: "pause", resume: "start" }[mark];
+  await call("POST", `/leads/${path}/${encodeURIComponent(leadId)}`);
+}

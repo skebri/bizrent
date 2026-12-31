@@ -93,8 +93,54 @@ export const CLIENT_KINDS = [
 export type ClientKind = (typeof CLIENT_KINDS)[number]["id"];
 export const isClientKind = (v: unknown): v is ClientKind => CLIENT_KINDS.some((s) => s.id === v);
 
+/** Natural person or legal entity: the top-level split of leads, offers and statistics. */
+export const PERSON_KINDS = [
+  { id: "pravno", label: "Pravno lice", short: "Pravno", tone: "violet" },
+  { id: "fizicko", label: "Fizičko lice", short: "Fizičko", tone: "orange" },
+] as const;
+export type PersonKind = (typeof PERSON_KINDS)[number]["id"];
+export const isPersonKind = (v: unknown): v is PersonKind => PERSON_KINDS.some((s) => s.id === v);
+
+export const DD_STATUSES = [
+  { id: "nije_uradjen", label: "DD nije urađen", short: "Nije urađen", tone: "slate" },
+  { id: "u_toku", label: "DD u toku", short: "U toku", tone: "amber" },
+  { id: "prosao", label: "DD prošao", short: "Prošao", tone: "green" },
+  { id: "nije_prosao", label: "DD nije prošao", short: "Nije prošao", tone: "red" },
+] as const;
+export type DdStatus = (typeof DD_STATUSES)[number]["id"];
+export const isDdStatus = (v: unknown): v is DdStatus => DD_STATUSES.some((s) => s.id === v);
+
+/** What is checked in a due diligence, by kind of person. The ids are stored; the labels can change. */
+export const DD_CHECKS: Record<PersonKind, { id: string; label: string }[]> = {
+  pravno: [
+    { id: "apr", label: "APR: status društva, zastupnik, delatnost" },
+    { id: "blokada", label: "NBS: račun nije u blokadi" },
+    { id: "bonitet", label: "Bonitet i finansijski izveštaji" },
+    { id: "vlasnik", label: "Stvarni vlasnik" },
+    { id: "sporovi", label: "Sporovi i prinudna naplata" },
+  ],
+  fizicko: [
+    { id: "identitet", label: "Identitet (lična karta ili pasoš)" },
+    { id: "vozacka", label: "Važeća vozačka dozvola" },
+    { id: "kreditni_biro", label: "Kreditni biro i zaduženost" },
+    { id: "prihodi", label: "Zaposlenje i prihodi" },
+    { id: "naplata", label: "Prinudna naplata" },
+  ],
+};
+
 export interface Lead {
   id: string;
+  personKind: PersonKind;
+  ddStatus: DdStatus;
+  /** Ids from DD_CHECKS that are ticked. */
+  ddChecks: string[];
+  ddNote: string;
+  /** Report or case number at the checking service. */
+  ddReference: string;
+  /** "rucno" when typed in, "checkpoint" when the integration filled it in. */
+  ddSource: string;
+  ddCheckedAt: string | null;
+  ddCheckedBy: string;
   email: string | null;
   firstName: string;
   lastName: string;
@@ -116,6 +162,8 @@ export interface Lead {
   lemlistCampaignName: string | null;
   /** lemlist's own state for the lead, e.g. emailsOpened. */
   lemlistState: string | null;
+  /** True while the lead's automatic lemlist steps are paused from the panel. */
+  lemlistPaused: boolean;
   emailStatus: string | null;
   lastActivityAt: string | null;
   lastActivityType: string | null;
@@ -146,6 +194,21 @@ export interface LeadMessage {
   subject: string | null;
   text: string;
   sender: string | null;
+  /** How it travelled: lemlist, a connected Microsoft mailbox, or the seller's own mail program. */
+  via?: MessageVia;
+}
+
+export type MessageVia = "lemlist" | "microsoft" | "rucno";
+
+/** What the panel can do for a lead right now. */
+export interface SendRoutes {
+  /** "mailto" opens the seller's own mail program with the text ready. */
+  email: "lemlist" | "microsoft" | "mailto" | null;
+  linkedin: boolean;
+  /** True when lemlist marks (interested, pause) apply to this lead. */
+  lemlist: boolean;
+  /** True once a Microsoft mailbox is connected to the panel. */
+  microsoftReady: boolean;
 }
 
 export const OFFER_STATUSES = [
@@ -195,6 +258,8 @@ export interface LeadOffer {
   companyName: string;
   channel: string | null;
   direction: string | null;
+  personKind: PersonKind | null;
+  ddStatus: DdStatus | null;
   id: string;
   token: string;
   offerNumber: string;
@@ -344,3 +409,40 @@ export const activityLabel = (type: string | null | undefined): string =>
 
 export const leadName = (l: Pick<Lead, "firstName" | "lastName" | "email" | "companyName">): string =>
   [l.firstName, l.lastName].filter(Boolean).join(" ") || l.email || l.companyName || "Bez imena";
+
+/** One row of the sales funnel: leads from one source and how far they got. */
+export interface FunnelRow {
+  /** Channel id or campaign name, depending on the table. */
+  key: string | null;
+  direction: string | null;
+  leads: number;
+  replied: number;
+  /** Leads that got at least one offer. */
+  offered: number;
+  /** Leads that were sent at least one offer. */
+  sent: number;
+  won: number;
+  /** Monthly rate of the accepted offers. */
+  wonMonthlyEur: number;
+  /** Average days from the first contact with the lead to the first offer. */
+  daysToOffer: number | null;
+}
+
+export interface SalesStats {
+  channels: FunnelRow[];
+  campaigns: FunnelRow[];
+  offers: {
+    made: number;
+    sent: number;
+    opened: number;
+    accepted: number;
+    rejected: number;
+    acceptedMonthlyEur: number;
+    /** Average days from sending an offer to its outcome. */
+    daysToDecision: number | null;
+    /** Sent more than 7 days ago and still without an outcome. */
+    waitingOverWeek: number;
+  };
+  lostReasons: { reason: string; count: number }[];
+  origins: { origin: string; made: number; accepted: number }[];
+}

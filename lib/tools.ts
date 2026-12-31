@@ -75,6 +75,9 @@ export const TOOLS: Anthropic.Beta.Messages.BetaToolUnion[] = [
             tireSetEur: { type: "number", description: "Price of one set of tyres" },
             servicePriceEur: { type: "number", description: "Price of one regular service" },
             registrationYearlyEur: { type: "number" },
+            brakeServiceEur: { type: "number", description: "Price of one brake service (pads and discs)" },
+            detailingEur: { type: "number", description: "Price of one detailing" },
+            gpsMonthlyEur: { type: "number", description: "Monthly price of GPS tracking" },
             other: {
               type: "array",
               description: "Any other monthly cost from an outside quote, with a generic label",
@@ -106,6 +109,9 @@ export const TOOLS: Anthropic.Beta.Messages.BetaToolUnion[] = [
           description: "Total kilometres for the whole period (monthly or yearly option multiplied out)",
         },
         servicesCount: { type: "integer", description: "Regular services during the whole period. 0 for standard service." },
+        brakeServicesCount: { type: "integer", description: "Brake services during the whole period. Omit for the default of one per 60,000 km." },
+        detailingCount: { type: "integer", description: "Detailings during the whole period. Omit for none." },
+        feePercent: { type: "number", description: "Only if the employee sets a BizRent fee other than the default 10%." },
         downPaymentPercent: { type: "number", description: "lease_to_own only: učešće, 10 to 50. Default 20." },
         buyoutPercent: { type: "number", description: "lease_to_own only: otkup, 10 to 20. Default 20." },
         depositEur: { type: "number", description: "Only if the employee sets a specific deposit amount" },
@@ -166,6 +172,9 @@ const offerSchema = z.object({
       tireSetEur: money.optional(),
       servicePriceEur: money.optional(),
       registrationYearlyEur: money.optional(),
+      brakeServiceEur: money.optional(),
+      detailingEur: money.optional(),
+      gpsMonthlyEur: money.optional(),
       other: z.array(z.object({ label: z.string().min(1).max(80), monthlyEur: money })).max(10).optional(),
     })
     .optional(),
@@ -176,6 +185,9 @@ const offerSchema = z.object({
   termMonths: z.number().int().min(1).max(84),
   contractedKm: z.number().int().min(0).max(1_000_000),
   servicesCount: z.number().int().min(0).max(60),
+  brakeServicesCount: z.number().int().min(0).max(30).optional(),
+  detailingCount: z.number().int().min(0).max(120).optional(),
+  feePercent: z.number().min(0).max(100).optional(),
   downPaymentPercent: z.number().optional(),
   buyoutPercent: z.number().optional(),
   depositEur: z.number().nonnegative().optional(),
@@ -305,6 +317,9 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       termMonths: input.termMonths,
       contractedKm: input.contractedKm,
       servicesCount: input.servicesCount,
+      brakeServicesCount: input.brakeServicesCount,
+      detailingCount: input.detailingCount,
+      feePercent: input.feePercent,
       downPaymentPercent: input.downPaymentPercent,
       buyoutPercent: input.buyoutPercent,
       depositEur: input.depositEur,
@@ -348,6 +363,8 @@ You help a BizRent employee (${employeeName}) put together a complete client off
 4. The package (essential or pro), and for lease_to_own the service level (standard or full), učešće and otkup percentages.
 5. The number of regular services over the whole period (full service only). The service interval is every ${PRICING.serviceIntervalKm.toLocaleString("en-US")} km or once a year, whichever comes first. Propose the number that rule gives and let the employee confirm or change it.
 The client's name is optional; ask for it once, together with another question.
+
+The internal calculation has a separate row for each cost: the vehicle, kasko, registration, regular services, brake service, tyres, tyre hotel with seasonal change, detailing, GPS tracking and the BizRent fee. Defaults apply to all of them, so do not ask about each one. If the employee names a price or a count for any of them (for example two detailings a year, a brake service price, a different fee), pass it: counts through brakeServicesCount and detailingCount, prices through externalCosts, the fee through feePercent. The employee can also change every row later in the offer editor of the sales panel.
 
 Uploaded documents:
 - The employee can attach documents to a message: quotes from a car dealer, a kasko insurer, a finance house, a tyre hotel, a service and similar. They are BizRent's internal purchasing inputs. Read them and take only vehicle facts (brand, model, engine, power, fuel, gearbox, year, colour, seats, mileage, equipment) and amounts.

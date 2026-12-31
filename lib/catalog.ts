@@ -134,7 +134,7 @@ function maintenance(product: RentalType, pkg: PackageId, opts: PackageOptions):
 }
 
 export function packageName(level: ServiceLevel, pkg: PackageId): string {
-  return `${level === "full" ? "FULL" : "STANDARD"} SERVICE – ${pkg === "pro" ? "PRO" : "ESSENTIAL"} PACKAGE`;
+  return `${level === "full" ? "PUN SERVIS" : "STANDARDNI SERVIS"} – PAKET ${pkg === "pro" ? "PRO" : "ESSENTIAL"}`;
 }
 
 export function packageItems(

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { requireEmployee } from "@/auth";
-import { clientOffer } from "@/lib/offer-input";
+import { clientOffer, offerInternal } from "@/lib/offer-input";
 import { BadRequest, isUuid, jsonBody, salesApi } from "@/lib/sales/http";
 import { createOfferRow, getLead, listLeadOffers } from "@/lib/sales/store";
 import type { Offer } from "@/lib/types";
@@ -35,6 +35,7 @@ export async function POST(req: Request, { params }: Ctx) {
       monthlyRateEur: offer.monthlyRateEur,
       rateSuffix: String(offer.rateSuffix ?? "").slice(0, 40),
       data: offer,
+      internal: offerInternal(body.offer as Offer),
       photo,
       createdBy: session?.user?.name ?? session?.user?.email ?? "",
     });

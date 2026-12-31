@@ -7,7 +7,7 @@ import {
   type RentalType,
   type ServiceLevel,
 } from "./catalog";
-import type { CostLine, Offer, OfferCar } from "./types";
+import type { CostItem, CostLine, Offer, OfferCar } from "./types";
 
 /**
  * COST RATES. These are PLACEHOLDERS, loosely based on the assumptions of the
@@ -34,6 +34,11 @@ export const PRICING = {
   servicePriceEur: 250,
   tiresSetEur: { essential: 800, pro: 1100 } as Record<PackageId, number>,
   tiresSetKm: 40_000,
+  /** Seasonal storage of the second tyre set. */
+  tireHotelYearlyEur: 120,
+  brakeServiceEur: 300,
+  brakeServiceKm: 60_000,
+  detailingEur: 80,
   telematicsMonthlyEur: 15,
   /** PRO extras: roadside assistance, wider replacement-car cover, fleet assistance. */
   proExtrasMonthlyEur: 35,
@@ -60,6 +65,20 @@ export function suggestedServices(termMonths: number, contractedKm: number): num
   return Math.max(Math.floor(contractedKm / PRICING.serviceIntervalKm), Math.floor(termMonths / 12));
 }
 
+/** What a cost row adds to the monthly rate. */
+export function monthlyOf(item: Pick<CostItem, "unitEur" | "qty" | "per">, termMonths: number): number {
+  const amount = item.unitEur * item.qty;
+  if (item.per === "month") return amount;
+  if (item.per === "year") return amount / 12;
+  return termMonths > 0 ? amount / termMonths : 0;
+}
+
+/** The monthly rate a set of cost rows gives, with the BizRent fee and, where the rate is quoted with it, PDV. */
+export function rateFromItems(items: CostItem[], feePercent: number, termMonths: number, withVat: boolean): number {
+  const costs = items.reduce((sum, item) => sum + monthlyOf(item, termMonths), 0);
+  return Math.round(costs * (1 + feePercent / 100) * (withVat ? 1 + PRICING.vatRate : 1));
+}
+
 export interface ExternalCosts {
   /** Yearly kasko premium from an insurer's quote. */
   kaskoYearlyEur?: number;
@@ -72,6 +91,12 @@ export interface ExternalCosts {
   /** Price of one regular service. */
   servicePriceEur?: number;
   registrationYearlyEur?: number;
+  /** Price of one brake service (pads and discs). */
+  brakeServiceEur?: number;
+  /** Price of one detailing. */
+  detailingEur?: number;
+  /** Monthly price of GPS tracking. */
+  gpsMonthlyEur?: number;
   /** Any other monthly cost from an outside quote. Labels are generic and internal. */
   other?: { label: string; monthlyEur: number }[];
 }
@@ -93,6 +118,12 @@ export interface OfferInput {
   depositEur?: number;
   kaskoFixedEur?: number;
   kaskoPercent?: number;
+  /** Brake services over the whole period. Default: one per 60.000 km. */
+  brakeServicesCount?: number;
+  /** Detailings over the whole period. Default: none. */
+  detailingCount?: number;
+  /** BizRent fee as a percentage on top of the costs. Default 10. */
+  feePercent?: number;
   /** Figures taken from outside quotes (insurer, finance house, tyre hotel, service). They replace the placeholder rates. */
   external?: ExternalCosts;
   monthlyRateOverrideEur?: number;
@@ -125,67 +156,121 @@ export function buildOffer(input: OfferInput): Offer {
   const servicePrice = ext.servicePriceEur ?? PRICING.servicePriceEur;
   const tireSet = ext.tireSetEur ?? PRICING.tiresSetEur[pkg];
 
-  const costLines: CostLine[] = [];
+  const quoted = (given: unknown) => (given !== undefined ? QUOTED : undefined);
+  const brakeCount = input.brakeServicesCount ?? Math.floor(contractedKm / PRICING.brakeServiceKm);
+  const detailingCount = input.detailingCount ?? 0;
+  const feePercent = input.feePercent ?? PRICING.marginRate * 100;
+
+  // Every cost is a row the employee can change later in the offer editor.
+  const items: (CostItem & { note?: string })[] = [];
   if (ext.financeMonthlyEur !== undefined) {
-    costLines.push({ label: "Finansiranje vozila", monthlyEur: ext.financeMonthlyEur, note: QUOTED });
+    items.push({ id: "finance", label: "Finansiranje vozila", unitEur: ext.financeMonthlyEur, qty: 1, per: "month", note: QUOTED });
   } else if (lease) {
-    costLines.push({
+    items.push({
+      id: "vehicle",
       label: "Otplata vozila",
-      monthlyEur: (price - downEur - buyoutEur) / termMonths,
+      unitEur: price - downEur - buyoutEur,
+      qty: 1,
+      per: "term",
       note: `vrednost ${num(price)} € − učešće ${num(downEur)} € − otkup ${num(buyoutEur)} €`,
     });
-    costLines.push({
+    items.push({
+      id: "interest",
       label: "Kamata",
-      monthlyEur: (((price - downEur + buyoutEur) / 2) * PRICING.leaseYearlyInterest) / 12,
+      unitEur: (((price - downEur + buyoutEur) / 2) * PRICING.leaseYearlyInterest) / 12,
+      qty: 1,
+      per: "month",
       note: `${Math.round(PRICING.leaseYearlyInterest * 100)}% godišnje na prosečan dug`,
     });
   } else {
-    costLines.push({
+    items.push({
+      id: "vehicle",
       label: "Vozilo (amortizacija i finansiranje)",
-      monthlyEur: price * vehicleMonthlyRate(termMonths),
+      unitEur: price * vehicleMonthlyRate(termMonths),
+      qty: 1,
+      per: "month",
       note: `${(vehicleMonthlyRate(termMonths) * 100).toFixed(2)}% vrednosti vozila mesečno`,
     });
   }
-  costLines.push(
-    ext.kaskoYearlyEur !== undefined
-      ? { label: "Kasko osiguranje", monthlyEur: ext.kaskoYearlyEur / 12, note: QUOTED }
-      : {
-          label: "Kasko osiguranje",
-          monthlyEur: ((price * PRICING.insuranceYearlyRate) / 12) * (pkg === "pro" ? PRICING.proInsuranceFactor : 1),
-        },
-  );
-  costLines.push({
+  items.push({
+    id: "kasko",
+    label: "Kasko osiguranje",
+    unitEur: ext.kaskoYearlyEur ?? price * PRICING.insuranceYearlyRate * (pkg === "pro" ? PRICING.proInsuranceFactor : 1),
+    qty: 1,
+    per: "year",
+    note: quoted(ext.kaskoYearlyEur),
+  });
+  items.push({
+    id: "registration",
     label: "Registracija",
-    monthlyEur: (ext.registrationYearlyEur ?? PRICING.registrationYearlyEur) / 12,
-    note: ext.registrationYearlyEur !== undefined ? QUOTED : undefined,
+    unitEur: ext.registrationYearlyEur ?? PRICING.registrationYearlyEur,
+    qty: 1,
+    per: "year",
+    note: quoted(ext.registrationYearlyEur),
   });
   if (full) {
-    costLines.push({
-      label: `Servisi (${servicesCount} × ${num(servicePrice)} €)`,
-      monthlyEur: (servicesCount * servicePrice) / termMonths,
-      note: ext.servicePriceEur !== undefined ? QUOTED : undefined,
+    items.push({ id: "service", label: "Redovni servis", unitEur: servicePrice, qty: servicesCount, per: "term", note: quoted(ext.servicePriceEur) });
+    items.push({
+      id: "brakes",
+      label: "Servis kočnica",
+      unitEur: ext.brakeServiceEur ?? PRICING.brakeServiceEur,
+      qty: brakeCount,
+      per: "term",
+      note: quoted(ext.brakeServiceEur),
     });
-    costLines.push({
-      label: `Gume (${pkg === "pro" ? "premium" : "standard"})`,
-      monthlyEur: ((contractedKm / PRICING.tiresSetKm) * tireSet) / termMonths,
-      note: ext.tireSetEur !== undefined ? QUOTED : undefined,
+    items.push({
+      id: "tires",
+      label: `Gume (${pkg === "pro" ? "premium" : "standard"}), set`,
+      unitEur: tireSet,
+      qty: round2(contractedKm / PRICING.tiresSetKm),
+      per: "term",
+      note: quoted(ext.tireSetEur),
     });
-    if (ext.tireStorageYearlyEur !== undefined) {
-      costLines.push({ label: "Zamena i skladište guma", monthlyEur: ext.tireStorageYearlyEur / 12, note: QUOTED });
-    }
-    costLines.push({ label: "Telematika", monthlyEur: PRICING.telematicsMonthlyEur });
-    if (pkg === "pro") costLines.push({ label: "PRO usluge", monthlyEur: PRICING.proExtrasMonthlyEur });
+    items.push({
+      id: "tireHotel",
+      label: "Hotel za gume i sezonska zamena",
+      unitEur: ext.tireStorageYearlyEur ?? PRICING.tireHotelYearlyEur,
+      qty: 1,
+      per: "year",
+      note: quoted(ext.tireStorageYearlyEur),
+    });
+    items.push({
+      id: "detailing",
+      label: "Detailing",
+      unitEur: ext.detailingEur ?? PRICING.detailingEur,
+      qty: detailingCount,
+      per: "term",
+      note: quoted(ext.detailingEur),
+    });
+    items.push({
+      id: "gps",
+      label: "GPS praćenje",
+      unitEur: ext.gpsMonthlyEur ?? PRICING.telematicsMonthlyEur,
+      qty: 1,
+      per: "month",
+      note: quoted(ext.gpsMonthlyEur),
+    });
+    if (pkg === "pro") items.push({ id: "pro", label: "PRO usluge", unitEur: PRICING.proExtrasMonthlyEur, qty: 1, per: "month" });
   }
-  for (const line of ext.other ?? []) costLines.push({ label: line.label, monthlyEur: line.monthlyEur, note: QUOTED });
+  (ext.other ?? []).forEach((line, i) =>
+    items.push({ id: `other${i}`, label: line.label, unitEur: line.monthlyEur, qty: 1, per: "month", note: QUOTED }),
+  );
+
+  const costLines: CostLine[] = items.map((item) => ({
+    label: item.per === "term" && item.id !== "vehicle" ? `${item.label} (${num(item.qty)} × ${num(round2(item.unitEur))} €)` : item.label,
+    monthlyEur: monthlyOf(item, termMonths),
+    note: item.note,
+  }));
   const costs = costLines.reduce((sum, l) => sum + l.monthlyEur, 0);
-  costLines.push({ label: `BizRent marža (${Math.round(PRICING.marginRate * 100)}%)`, monthlyEur: costs * PRICING.marginRate });
-  let total = costs * (1 + PRICING.marginRate);
+  costLines.push({ label: `BizRent fee (${num(feePercent)}%)`, monthlyEur: (costs * feePercent) / 100 });
+  let total = costs * (1 + feePercent / 100);
   // Business Rent is quoted with PDV; Lease to Own starts from the gross vehicle value.
   if (product.id === "business_rent") {
     costLines.push({ label: `PDV ${Math.round(PRICING.vatRate * 100)}%`, monthlyEur: total * PRICING.vatRate });
     total *= 1 + PRICING.vatRate;
   }
   for (const line of costLines) line.monthlyEur = round2(line.monthlyEur);
+  const costItems: CostItem[] = items.map(({ id, label, unitEur, qty, per }) => ({ id, label, unitEur: round2(unitEur), qty, per }));
 
   const calculated = Math.round(total);
   const overridden = input.monthlyRateOverrideEur !== undefined;
@@ -225,6 +310,8 @@ export function buildOffer(input: OfferInput): Offer {
     servicesCount,
     summary,
     costLines,
+    costItems,
+    feePercent,
     calculatedMonthlyEur: calculated,
     monthlyRateEur: monthlyRate,
     rateSuffix: vatWord,

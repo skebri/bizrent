@@ -1,4 +1,4 @@
-import { clientOffer } from "@/lib/offer-input";
+import { clientOffer, offerInternal } from "@/lib/offer-input";
 import { BadRequest, isUuid, jsonBody, salesApi, text } from "@/lib/sales/http";
 import {
   getOfferContent,
@@ -24,7 +24,7 @@ export async function GET(_req: Request, { params }: Ctx) {
   return salesApi(async () => {
     if (!isUuid(id)) return null;
     const [offer, content] = await Promise.all([getOffer(id), getOfferContent(id)]);
-    return offer && content ? { offer, data: content.data, photo: content.photo } : null;
+    return offer && content ? { offer, data: content.data, photo: content.photo, internal: content.internal ?? null } : null;
   });
 }
 
@@ -55,6 +55,7 @@ export async function PUT(req: Request, { params }: Ctx) {
       data,
       photo,
       fileOnly,
+      internal: offerInternal(body.internal as Parameters<typeof offerInternal>[0]),
     });
     return { offer: await getOffer(id) };
   });
@@ -83,7 +84,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
         clientId = lead.clientId;
         if (!clientId) {
           const client = await createClientRow({
-            kind: lead.companyName ? "pravno" : "fizicko",
+            kind: lead.personKind,
             name: lead.companyName || leadName(lead),
             contactPerson: lead.companyName ? leadName(lead) : "",
             email: lead.email ?? "",

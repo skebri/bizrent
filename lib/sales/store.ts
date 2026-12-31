@@ -1,5 +1,5 @@
 import { query } from "./db";
-import type { Client, Lead, LeadOffer, LeadActivity, LeadStage, Overview, Rental, RentalEvent } from "./types";
+import type { Client, FunnelRow, Lead, LeadOffer, LeadActivity, LeadStage, Overview, Rental, RentalEvent, SalesStats, LeadMessage } from "./types";
 import { LEAD_STAGES } from "./types";
 
 type Row = Record<string, unknown>;
@@ -13,8 +13,17 @@ const LEAD_SELECT = `
   from sales_leads l left join sales_clients c on c.id = l.client_id`;
 
 function toLead(r: Row): Lead {
+  const checks = r.dd_checks && typeof r.dd_checks === "object" ? (r.dd_checks as Record<string, unknown>) : {};
   return {
     id: s(r.id),
+    personKind: r.person_kind === "fizicko" ? "fizicko" : r.person_kind === "pravno" ? "pravno" : s(r.company_name) ? "pravno" : "fizicko",
+    ddStatus: (s(r.dd_status) || "nije_uradjen") as Lead["ddStatus"],
+    ddChecks: Object.keys(checks).filter((k) => checks[k] === true),
+    ddNote: s(r.dd_note),
+    ddReference: s(r.dd_reference),
+    ddSource: s(r.dd_source) || "rucno",
+    ddCheckedAt: iso(r.dd_checked_at),
+    ddCheckedBy: s(r.dd_checked_by),
     email: (r.email as string | null) ?? null,
     firstName: s(r.first_name),
     lastName: s(r.last_name),
@@ -34,6 +43,7 @@ function toLead(r: Row): Lead {
     lemlistCampaignId: (r.lemlist_campaign_id as string | null) ?? null,
     lemlistCampaignName: (r.lemlist_campaign_name as string | null) ?? null,
     lemlistState: (r.lemlist_state as string | null) ?? null,
+    lemlistPaused: Boolean(r.lemlist_paused),
     emailStatus: (r.email_status as string | null) ?? null,
     lastActivityAt: iso(r.last_activity_at),
     lastActivityType: (r.last_activity_type as string | null) ?? null,
@@ -182,6 +192,15 @@ const LEAD_COLUMNS = {
   lemlistCampaignId: "lemlist_campaign_id",
   lemlistCampaignName: "lemlist_campaign_name",
   syncError: "sync_error",
+  lemlistPaused: "lemlist_paused",
+  personKind: "person_kind",
+  ddStatus: "dd_status",
+  ddChecks: "dd_checks",
+  ddNote: "dd_note",
+  ddReference: "dd_reference",
+  ddSource: "dd_source",
+  ddCheckedAt: "dd_checked_at",
+  ddCheckedBy: "dd_checked_by",
 };
 export type LeadPatch = Partial<Record<keyof typeof LEAD_COLUMNS, unknown>>;
 
@@ -476,6 +495,8 @@ function toOffer(r: Row): LeadOffer {
     companyName: s(r.company_name),
     channel: (r.channel as string | null) ?? null,
     direction: (r.direction as string | null) ?? null,
+    personKind: r.lead_id ? (r.person_kind === "fizicko" ? "fizicko" : "pravno") : null,
+    ddStatus: r.lead_id ? ((s(r.dd_status) || "nije_uradjen") as LeadOffer["ddStatus"]) : null,
     origin: s(r.origin) || "asistent",
     fileName: (r.file_name as string | null) ?? null,
     fileOnly: Boolean(r.file_only),
@@ -485,7 +506,7 @@ function toOffer(r: Row): LeadOffer {
 const OFFER_SELECT = `
   select o.id, o.token, o.offer_number, o.title, o.monthly_rate_eur, o.rate_suffix, o.created_by, o.created_at, o.sent_at,
     o.status, o.view_count, o.last_viewed_at, o.decided_at, o.lost_reason, o.lead_id, o.origin, o.file_name, o.file_only,
-    l.first_name, l.last_name, l.email, l.company_name, l.channel, l.direction
+    l.first_name, l.last_name, l.email, l.company_name, l.channel, l.direction, l.person_kind, l.dd_status
   from sales_offers o left join sales_leads l on l.id = o.lead_id`;
 
 export async function listOffers(): Promise<LeadOffer[]> {
@@ -534,6 +555,7 @@ export async function recordOfferView(token: string): Promise<void> {
 export async function createOfferRow(o: {
   leadId: string | null;
   origin?: string;
+  internal?: unknown;
   token: string;
   offerNumber: string;
   title: string;
@@ -544,9 +566,9 @@ export async function createOfferRow(o: {
   createdBy: string;
 }): Promise<LeadOffer> {
   const rows = await query(
-    `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by, origin)
-     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10) returning id`,
-    [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy, o.origin ?? "asistent"],
+    `insert into sales_offers (lead_id, token, offer_number, title, monthly_rate_eur, rate_suffix, data, photo, created_by, origin, internal)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb) returning id`,
+    [o.leadId, o.token, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo, o.createdBy, o.origin ?? "asistent", o.internal ? JSON.stringify(o.internal) : null],
   );
   return (await getOffer(s(rows[0].id)))!;
 }
@@ -570,21 +592,22 @@ export async function getOfferByToken(
 }
 
 /** Everything the offer editor shows. */
-export async function getOfferContent(offerId: string): Promise<{ data: unknown; photo: string | null } | null> {
-  const rows = await query<{ data: unknown; photo: string | null }>("select data, photo from sales_offers where id = $1", [offerId]);
+export async function getOfferContent(offerId: string): Promise<{ data: unknown; photo: string | null; internal: unknown } | null> {
+  const rows = await query<{ data: unknown; photo: string | null; internal: unknown }>("select data, photo, internal from sales_offers where id = $1", [offerId]);
   return rows[0] ?? null;
 }
 
 /** Saves an edited offer. `photo` undefined keeps the stored photo, null removes it. */
 export async function updateOfferContent(
   offerId: string,
-  o: { offerNumber: string; title: string; monthlyRateEur: number; rateSuffix: string; data: unknown; photo: string | null | undefined; fileOnly: boolean },
+  o: { offerNumber: string; title: string; monthlyRateEur: number; rateSuffix: string; data: unknown; photo: string | null | undefined; fileOnly: boolean; internal?: unknown },
 ): Promise<void> {
   await query(
     `update sales_offers set offer_number = $2, title = $3, monthly_rate_eur = $4, rate_suffix = $5, data = $6::jsonb,
-       photo = case when $7 then $8 else photo end, file_only = $9 and file_name is not null
+       photo = case when $7 then $8 else photo end, file_only = $9 and file_name is not null,
+       internal = coalesce($10::jsonb, internal)
      where id = $1`,
-    [offerId, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo !== undefined, o.photo ?? null, o.fileOnly],
+    [offerId, o.offerNumber, o.title, o.monthlyRateEur, o.rateSuffix, JSON.stringify(o.data), o.photo !== undefined, o.photo ?? null, o.fileOnly, o.internal ? JSON.stringify(o.internal) : null],
   );
 }
 
@@ -603,6 +626,93 @@ export async function getOfferFile(where: { token: string } | { id: string }): P
   );
   const r = rows[0];
   return r?.file_name && r.file_data ? { name: r.file_name, type: r.file_type ?? "application/octet-stream", data: r.file_data } : null;
+}
+
+/* ---------- statistics ---------- */
+
+/** A lead's kind; leads pulled in since the last schema pass have none stored yet. */
+const KIND = "coalesce(l.person_kind, case when l.company_name <> '' then 'pravno' else 'fizicko' end)";
+const OFFER_KIND = `($2::text is null or exists (select 1 from sales_leads l where l.id = sales_offers.lead_id and ${KIND} = $2))`;
+
+const FUNNEL = (group: string, where: string) => `
+  with l as (
+    select l.id, l.channel, l.direction, l.lemlist_campaign_name, l.stage, l.last_reply_at, ${KIND} as kind,
+      least(l.created_at, (select min(a.created_at) from sales_activities a where a.lead_id = l.id)) as started
+    from sales_leads l
+  ), o as (
+    select lead_id, count(sent_at) as sent, min(created_at) as first_offer,
+      coalesce(sum(monthly_rate_eur) filter (where status = 'prihvacena'), 0) as eur
+    from sales_offers where lead_id is not null group by lead_id
+  )
+  select ${group}, count(*) as leads, count(l.last_reply_at) as replied, count(o.lead_id) as offered,
+    count(*) filter (where o.sent > 0) as sent, count(*) filter (where l.stage = 'dobijen') as won,
+    coalesce(sum(o.eur), 0) as eur,
+    avg(extract(epoch from o.first_offer - l.started) / 86400) filter (where o.first_offer is not null) as days_to_offer
+  from l left join o on o.lead_id = l.id
+  where ($1::timestamptz is null or l.started >= $1) and ($2::text is null or l.kind = $2) ${where}
+  group by ${group} order by count(*) desc limit 200`;
+
+function toFunnel(r: Row, key: string): FunnelRow {
+  return {
+    key: (r[key] as string | null) ?? null,
+    direction: (r.direction as string | null) ?? null,
+    leads: Number(r.leads),
+    replied: Number(r.replied),
+    offered: Number(r.offered),
+    sent: Number(r.sent),
+    won: Number(r.won),
+    wonMonthlyEur: Number(r.eur),
+    daysToOffer: r.days_to_offer == null ? null : Math.max(0, Number(r.days_to_offer)),
+  };
+}
+
+/**
+ * Sales statistics since `from` (null for everything). A lead counts from its first contact:
+ * the earliest lemlist activity, or the day it was entered.
+ */
+export async function salesStats(from: Date | null, kind: string | null): Promise<SalesStats> {
+  const since = [from, kind];
+  const [channels, campaigns, offers, lost, origins] = await Promise.all([
+    query(FUNNEL("l.channel, l.direction", ""), since),
+    query(FUNNEL("l.lemlist_campaign_name", "and l.lemlist_campaign_name is not null"), since),
+    query(
+      `select count(*) as made, count(sent_at) as sent, count(*) filter (where view_count > 0) as opened,
+         count(*) filter (where status = 'prihvacena') as accepted, count(*) filter (where status = 'odbijena') as rejected,
+         coalesce(sum(monthly_rate_eur) filter (where status = 'prihvacena'), 0) as eur,
+         avg(extract(epoch from decided_at - sent_at) / 86400) filter (where decided_at is not null and sent_at is not null) as days,
+         count(*) filter (where status = 'poslata' and sent_at < now() - interval '7 days') as waiting
+       from sales_offers where ($1::timestamptz is null or created_at >= $1) and ${OFFER_KIND}`,
+      since,
+    ),
+    query(
+      `select lost_reason, count(*) as n from sales_offers
+       where status = 'odbijena' and ($1::timestamptz is null or created_at >= $1) and ${OFFER_KIND} group by lost_reason order by count(*) desc`,
+      since,
+    ),
+    query(
+      `select case when file_only then 'fajl' else origin end as origin, count(*) as made,
+         count(*) filter (where status = 'prihvacena') as accepted
+       from sales_offers where ($1::timestamptz is null or created_at >= $1) and ${OFFER_KIND} group by 1 order by count(*) desc`,
+      since,
+    ),
+  ]);
+  const o = offers[0] ?? {};
+  return {
+    channels: channels.map((r) => toFunnel(r, "channel")),
+    campaigns: campaigns.map((r) => toFunnel(r, "lemlist_campaign_name")),
+    offers: {
+      made: Number(o.made ?? 0),
+      sent: Number(o.sent ?? 0),
+      opened: Number(o.opened ?? 0),
+      accepted: Number(o.accepted ?? 0),
+      rejected: Number(o.rejected ?? 0),
+      acceptedMonthlyEur: Number(o.eur ?? 0),
+      daysToDecision: o.days == null ? null : Math.max(0, Number(o.days)),
+      waitingOverWeek: Number(o.waiting ?? 0),
+    },
+    lostReasons: lost.map((r) => ({ reason: s(r.lost_reason) || "Bez razloga", count: Number(r.n) })),
+    origins: origins.map((r) => ({ origin: s(r.origin), made: Number(r.made), accepted: Number(r.accepted) })),
+  };
 }
 
 /* ---------- replies ---------- */
@@ -629,6 +739,37 @@ export async function saveLastReply(leadId: string, reply: { at: string; text: s
     );
   }
   await query("update sales_leads set reply_checked_at = now() where id = $1", [leadId]);
+}
+
+/** Messages kept in the panel itself, for leads or sends that do not go through lemlist. */
+export async function listLocalMessages(leadId: string): Promise<LeadMessage[]> {
+  const rows = await query("select * from sales_messages where lead_id = $1 order by created_at limit 500", [leadId]);
+  return rows.map((r) => ({
+    id: String(r.id),
+    fromLead: Boolean(r.from_lead),
+    channel: r.channel === "linkedin" ? "linkedin" : r.channel === "email" ? "email" : "other",
+    createdAt: iso(r.created_at) ?? "",
+    subject: (r.subject as string | null) ?? null,
+    text: String(r.body),
+    sender: (r.author as string) || null,
+    via: r.via === "microsoft" ? "microsoft" : "rucno",
+  }));
+}
+
+export async function addLocalMessage(m: {
+  leadId: string;
+  fromLead?: boolean;
+  channel?: string;
+  via: string;
+  subject?: string | null;
+  body: string;
+  author?: string;
+}): Promise<void> {
+  await query(
+    "insert into sales_messages (lead_id, from_lead, channel, via, subject, body, author) values ($1, $2, $3, $4, $5, $6, $7)",
+    [m.leadId, m.fromLead ?? false, m.channel ?? "email", m.via, m.subject ?? null, m.body.slice(0, 20_000), m.author ?? ""],
+  );
+  if (!m.fromLead) await query("update sales_leads set last_activity_at = now(), last_activity_type = 'emailsSent' where id = $1", [m.leadId]);
 }
 
 /** Leads with a reply activity newer than the last time their conversation was read. */

@@ -3,14 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 import { PRODUCTS } from "@/lib/catalog";
 import { OFFER_FILE_MAX_BYTES, OFFER_FILE_TYPES, type LeadOffer } from "@/lib/sales/types";
-import type { CostLine, Offer, OfferCar } from "@/lib/types";
+import { monthlyOf, rateFromItems } from "@/lib/pricing";
+import type { CostItem, Offer, OfferCar } from "@/lib/types";
 import { OfferDocument, downloadDocx } from "../OfferCard";
 import { ErrorNote, Field, SectionTitle, SelectField, TextField, api, eur, inputClass, primaryButton, secondaryButton } from "./ui";
 
 const num = (n: number) => n.toLocaleString("sr-RS");
 const toNumber = (v: string): number | null => {
-  const n = Number(v.replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, ""));
-  return v.trim() && Number.isFinite(n) ? n : null;
+  const t = v.trim().replace(/[^\d.,]/g, "");
+  if (!t) return null;
+  // "1.500" and "1.500,50" are thousands in Serbian notation; "0.23" and "12,5" are decimals.
+  const plain = t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "") : t;
+  const n = Number(plain);
+  return Number.isFinite(n) ? n : null;
 };
 const shown = (n: number | null | undefined) => (n == null || n === 0 ? "" : String(n));
 const smallButton = "text-xs font-semibold text-link hover:underline disabled:opacity-50";
@@ -26,7 +31,8 @@ interface Calc {
   monthlyRateEur: number;
   rateSuffix: string;
   servicesCount: number;
-  costLines: CostLine[];
+  costItems: CostItem[];
+  feePercent: number;
 }
 
 /** Keeps the "Ponuda" lines in step with the period, kilometres and rate typed in the form. */
@@ -59,17 +65,20 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
   const [loadError, setLoadError] = useState("");
   const [down, setDown] = useState("20");
   const [buyout, setBuyout] = useState("20");
-  const [costs, setCosts] = useState<CostLine[] | null>(null);
+  const [items, setItems] = useState<CostItem[]>([]);
+  const [fee, setFee] = useState("10");
   const photoRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let live = true;
-    api<{ offer: LeadOffer; data: Offer; photo: string | null }>(`/api/sales/offers/${offerId}`)
+    api<{ offer: LeadOffer; data: Offer; photo: string | null; internal: { costItems?: CostItem[]; feePercent?: number; carPriceEur?: number } | null }>(`/api/sales/offers/${offerId}`)
       .then((r) => {
         if (!live) return;
         setMeta(r.offer);
-        setOffer(r.data);
+        setOffer(r.internal?.carPriceEur ? { ...r.data, car: { ...r.data.car, priceEur: r.internal.carPriceEur } } : r.data);
+        setItems(r.internal?.costItems ?? []);
+        if (r.internal?.feePercent != null) setFee(String(r.internal.feePercent));
         setPhoto(r.photo);
         setFileOnly(r.offer.fileOnly);
       })
@@ -124,6 +133,7 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
   async function save(): Promise<void> {
     const r = await api<{ offer: LeadOffer }>(`/api/sales/offers/${offerId}`, "PUT", {
       data: offer,
+      internal: { costItems: items, feePercent: toNumber(fee) ?? 0, car: { priceEur: offer!.car.priceEur } },
       fileOnly,
       ...(photoChanged ? { photo } : {}),
     });
@@ -145,11 +155,13 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
       servicesCount: offer!.servicesCount,
       carPriceEur: offer!.car.priceEur,
       brand: offer!.car.brand,
+      feePercent: toNumber(fee),
       ...(lease ? { downPaymentPercent: toNumber(down), buyoutPercent: toNumber(buyout) } : {}),
     });
-    const { costLines, ...fields } = r;
+    const { costItems, feePercent, ...fields } = r;
     change(fields);
-    setCosts(costLines);
+    setItems(costItems);
+    setFee(String(feePercent));
     setNote("Stavke, paket i rata su popunjeni po cenovniku. Možete ih dalje menjati.");
   }
 
@@ -181,6 +193,7 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
     setNote("Fajl je priložen.");
   }
 
+  const calcRate = rateFromItems(items, toNumber(fee) ?? 0, offer.termMonths, offer.rentalType === "business_rent");
   const link = `${typeof window === "undefined" ? "" : window.location.origin}/o/${meta.token}`;
   const sent = Boolean(meta.sentAt);
 
@@ -283,8 +296,8 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
                 label="Servis"
                 value={offer.serviceLevel}
                 options={[
-                  { id: "full", label: "Full service" },
-                  { id: "standard", label: "Standard service" },
+                  { id: "full", label: "Pun servis" },
+                  { id: "standard", label: "Standardni servis" },
                 ]}
                 onChange={(v) => change({ serviceLevel: v })}
               />
@@ -296,19 +309,59 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
           <button className={`${secondaryButton} mt-3`} disabled={Boolean(busy)} onClick={() => run("calc", calculate)}>
             {busy === "calc" ? "Računam…" : "Izračunaj"}
           </button>
-          {costs && (
-            <table className="mt-3 w-full text-xs">
-              <tbody>
-                {costs.map((line) => (
-                  <tr key={line.label} className="border-b border-line/70">
-                    <td className="py-1 pr-2">{line.label}</td>
-                    <td className="py-1 text-right tabular-nums">{eur(line.monthlyEur)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
         </details>
+
+        <SectionTitle>Interna kalkulacija</SectionTitle>
+        <p className="text-xs text-ink-muted">
+          Sve stavke troška, svaka sa cenom i količinom. Klijent ovo ne vidi. „Izračunaj po cenovniku“ iznad popunjava redove, a ovde ih menjate.
+        </p>
+        <div className="mt-2 space-y-2">
+          {items.map((item, i) => {
+            const setItem = (patch: Partial<CostItem>) => {
+              setItems(items.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+              setDirty(true);
+            };
+            return (
+              <div key={i} className="rounded-tile border border-line p-2">
+                <div className="flex gap-2">
+                  <input className={`${inputClass} font-semibold`} aria-label="Stavka troška" placeholder="Stavka" value={item.label} onChange={(e) => setItem({ label: e.target.value })} />
+                  <button className="px-1 text-ink-muted hover:text-danger" aria-label="Obriši trošak" onClick={() => { setItems(items.filter((_, j) => j !== i)); setDirty(true); }}>
+                    ✕
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                  <input className={`${inputClass} max-w-20`} aria-label="Cena" inputMode="decimal" defaultValue={item.unitEur || ""} key={`u${i}-${item.unitEur}`} onBlur={(e) => setItem({ unitEur: toNumber(e.target.value) ?? 0 })} />
+                  <span className="shrink-0 whitespace-nowrap text-ink-muted">€ ×</span>
+                  <input className={`${inputClass} max-w-16`} aria-label="Količina" inputMode="decimal" defaultValue={item.qty} key={`q${i}-${item.qty}`} onBlur={(e) => setItem({ qty: toNumber(e.target.value) ?? 0 })} />
+                  <select className={`${inputClass} min-w-36 flex-1`} aria-label="Obračun" value={item.per} onChange={(e) => setItem({ per: e.target.value as CostItem["per"] })}>
+                    <option value="month">mesečno</option>
+                    <option value="year">godišnje</option>
+                    <option value="term">za ceo period</option>
+                  </select>
+                  <span className="ml-auto shrink-0 text-right tabular-nums text-ink" title="Mesečno">{eur(Math.round(monthlyOf(item, offer.termMonths) * 100) / 100)}</span>
+                </div>
+              </div>
+            );
+          })}
+          <button className={smallButton} onClick={() => { setItems([...items, { id: `row${Date.now()}`, label: "", unitEur: 0, qty: 1, per: "month" }]); setDirty(true); }}>
+            + Dodaj trošak
+          </button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="w-32">
+            <TextField label="BizRent fee (%)" value={fee} onChange={(v) => { setFee(v); setDirty(true); }} />
+          </div>
+          {items.length > 0 && (
+            <>
+              <div className="pb-2 text-sm">
+                Rata iz kalkulacije: <b>{eur(calcRate)}</b> {offer.rateSuffix}
+              </div>
+              <button className={`${secondaryButton} mb-0.5`} disabled={calcRate === offer.monthlyRateEur} onClick={() => change({ monthlyRateEur: calcRate }, true)}>
+                Postavi kao ratu
+              </button>
+            </>
+          )}
+        </div>
 
         <SectionTitle>Stavke ponude</SectionTitle>
         <div className="space-y-2">

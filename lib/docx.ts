@@ -156,7 +156,7 @@ export async function buildOfferDocx(offer: Offer, photo: Buffer | null): Promis
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: offer.clientName ? 60 : 400 },
-      children: [text(`${offer.productTitle} (Offer ${offer.offerNumber})`, { size: 40, bold: true })],
+      children: [text(`${offer.productTitle} (Ponuda br. ${offer.offerNumber})`, { size: 40, bold: true })],
     }),
     ...(offer.clientName
       ? [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 400 }, children: [text(`Klijent: ${offer.clientName}`)] })]

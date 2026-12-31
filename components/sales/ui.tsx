@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { DD_STATUSES, PERSON_KINDS } from "@/lib/sales/types";
 
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -175,4 +176,15 @@ export const LEVEL_TONE: Record<string, string> = { overdue: "red", soon: "amber
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return <h3 className="mb-1 mt-3 border-t border-line pt-4 text-sm font-semibold text-ink sm:col-span-2">{children}</h3>;
+}
+
+/** Whether the due diligence on a lead is done. Shown wherever a lead or its conversation appears. */
+export function DdBadge({ status }: { status: string | null | undefined }) {
+  const dd = DD_STATUSES.find((d) => d.id === status) ?? DD_STATUSES[0];
+  return <Badge tone={dd.tone}>{dd.label}</Badge>;
+}
+
+export function KindBadge({ kind }: { kind: string | null | undefined }) {
+  const k = PERSON_KINDS.find((x) => x.id === kind);
+  return k ? <Badge tone={k.tone}>{k.short}</Badge> : null;
 }
