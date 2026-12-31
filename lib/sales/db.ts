@@ -134,6 +134,14 @@ create table if not exists sales_rental_events (
 );
 create index if not exists sales_rental_events_rental_idx on sales_rental_events (rental_id, event_date desc);
 
+-- Where the lead first came from. Leads pulled from lemlist campaigns are outbound by definition.
+alter table sales_leads add column if not exists channel text;
+alter table sales_leads add column if not exists direction text;
+update sales_leads set
+  channel = case when lemlist_state like 'linkedin%' then 'lemlist_linkedin' else 'lemlist_email' end,
+  direction = 'outbound'
+where channel is null and source = 'lemlist';
+
 -- The lead's latest reply, kept for the list; the full conversation is read from lemlist on demand.
 alter table sales_leads add column if not exists last_reply_at timestamptz;
 alter table sales_leads add column if not exists last_reply_text text;

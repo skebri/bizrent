@@ -23,6 +23,8 @@ function toLead(r: Row): Lead {
     phone: s(r.phone),
     linkedinUrl: s(r.linkedin_url),
     source: r.source === "lemlist" ? "lemlist" : "manual",
+    channel: (r.channel as Lead["channel"]) ?? null,
+    direction: (r.direction as Lead["direction"]) ?? null,
     stage: s(r.stage) as LeadStage,
     stageManual: r.stage_manual === true,
     notes: s(r.notes),
@@ -170,6 +172,8 @@ const LEAD_COLUMNS = {
   linkedinUrl: "linkedin_url",
   stage: "stage",
   stageManual: "stage_manual",
+  channel: "channel",
+  direction: "direction",
   notes: "notes",
   clientId: "client_id",
   source: "source",
@@ -400,6 +404,11 @@ export async function deleteRentalEvent(rentalId: string, eventId: string): Prom
 /* ---------- overview ---------- */
 
 export async function overviewNumbers(): Promise<Omit<Overview, "campaigns" | "sync">> {
+  const sources = await query<{ channel: string | null; direction: string | null; leads: string; replied: string; won: string }>(
+    `select channel, direction, count(*) as leads, count(last_reply_at) as replied,
+       count(*) filter (where stage = 'dobijen') as won
+     from sales_leads group by channel, direction order by count(*) desc`,
+  );
   const [stages, clients, rentals, expiring, recent] = await Promise.all([
     query<{ stage: string; n: string }>("select stage, count(*) as n from sales_leads group by stage"),
     query<{ n: string }>("select count(*) as n from sales_clients"),
@@ -424,6 +433,13 @@ export async function overviewNumbers(): Promise<Omit<Overview, "campaigns" | "s
   }
   return {
     stageCounts,
+    sources: sources.map((r) => ({
+      channel: r.channel,
+      direction: r.direction,
+      leads: Number(r.leads),
+      replied: Number(r.replied),
+      won: Number(r.won),
+    })),
     leadsTotal,
     clientsTotal: Number(clients[0]?.n ?? 0),
     rentalsActive: Number(rentals[0]?.n ?? 0),
@@ -533,4 +549,14 @@ export async function leadsNeedingReplyText(limit: number): Promise<string[]> {
     [limit],
   );
   return rows.map((r) => r.id);
+}
+
+/** Leads that came in through lemlist are outbound; called after every pull and webhook event. */
+export async function fillLemlistSource(): Promise<void> {
+  await query(
+    `update sales_leads set
+       channel = case when lemlist_state like 'linkedin%' then 'lemlist_linkedin' else 'lemlist_email' end,
+       direction = 'outbound'
+     where channel is null and source = 'lemlist'`,
+  );
 }
