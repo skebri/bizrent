@@ -1,0 +1,38 @@
+# BizRent offer assistant
+
+Chat app for BizRent staff. An employee describes the car a client wants, the
+assistant finds live listings on polovniautomobili.com, collects the rental
+period, contracted kilometres, service package and number of services, and
+produces the client offer in BizRent's "Car Subscription" layout (print or save
+as PDF from the browser).
+
+## How it works
+
+- `app/api/chat/route.ts`: the chat loop (Claude Opus 5.6 with tools), streamed to the browser.
+- `lib/tools.ts`: the three tools the assistant can call and its instructions.
+- `lib/scraper.ts`: car search. Uses the Apify actor when `APIFY_TOKEN` is set;
+  otherwise reads the site directly, which the site blocks from most servers.
+- `lib/pricing.ts`: **every business number and the package text**. The cost
+  rates are placeholders until the real formula is confirmed.
+- `auth.ts`: Microsoft sign-in, limited to the domains in `ALLOWED_EMAIL_DOMAINS`.
+- `components/OfferCard.tsx`: the offer document.
+
+## Environment variables
+
+See `.env.example`. All of them are set in Vercel, never committed.
+
+## Microsoft sign-in setup
+
+1. Entra admin center → App registrations → New registration, single tenant.
+2. Redirect URI (Web): `https://<your-domain>/api/auth/callback/microsoft-entra-id`
+3. Copy the Application (client) ID → `AUTH_MICROSOFT_ENTRA_ID_ID`.
+4. Certificates & secrets → New client secret → its Value → `AUTH_MICROSOFT_ENTRA_ID_SECRET`.
+5. `AUTH_MICROSOFT_ENTRA_ID_ISSUER` = `https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0`
+
+## Local development
+
+```bash
+cp .env.example .env.local   # fill in the values
+npm install
+npm run dev
+```
