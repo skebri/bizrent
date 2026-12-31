@@ -33,10 +33,10 @@ export const PRODUCTS: Product[] = [
     id: "car_subscription",
     title: "Car Subscription",
     audience: "fizička i pravna lica",
-    termsMonths: [6, 12, 24],
+    termsMonths: [6, 12, 24, 36],
     kmOptions: { per: "month", values: [1500, 3000, 5000] },
-    depositMonths: 2,
-    depositNote: "Depozit zavisi od vozila (na sajtu 2 ili 3 mesečne rate). Podrazumevano 2 rate.",
+    depositMonths: 1,
+    depositNote: "Garantni depozit: podrazumevano 1 mesečna rata, kao u dosadašnjim ponudama (na sajtu 2 ili 3 rate, zavisno od vozila).",
     rateSuffix: "+ PDV",
     serviceLevels: ["full"],
     notes: ["Svaki kilometar preko ugovorene kilometraže naplaćuje se 0,35 € sa PDV-om."],
@@ -69,109 +69,111 @@ export const PRODUCTS: Product[] = [
   },
 ];
 
+const eur = (n: number) => n.toLocaleString("sr-RS");
+
+/** Default kasko excess per package. The employee can set other amounts per offer. */
+export const KASKO_DEFAULTS: Record<PackageId, { fixedEur: number; percent: number }> = {
+  essential: { fixedEur: 200, percent: 10 },
+  pro: { fixedEur: 150, percent: 5 },
+};
+
+export interface PackageOptions {
+  /** Car brand, used for the authorised-service sentence. */
+  brand?: string | null;
+  kaskoFixedEur?: number;
+  kaskoPercent?: number;
+}
+
+// Wording follows BizRent's hand-made offers; PRO additions follow the package tables on bizrent.rs.
 const REGISTRACIJA: PackageItem = {
-  title: "REGISTRACIJA",
-  text: "Tehnički pregled, zeleni karton, saobraćajna dozvola, usluga registracije i registarske tablice. Žuti karton opciono.",
+  title: "REGISTRACIJA VOZILA",
+  text: "Usluga registracije vozila\n(Kompletna organizacija i trošak registracije uključeni su u cenu)",
 };
 const ADVISOR: PackageItem = {
   title: "MOBILITY ADVISOR",
-  text: "Osoba zadužena za komunikaciju i savetodavnu podršku u administrativnim i organizacionim zadacima.",
+  text: "Osoba zadužena za komunikaciju i pružanje savetodavne podrške u administrativnim i organizacionim zadacima.",
 };
-const KASKO: Record<PackageId, PackageItem> = {
-  essential: {
+const ASSISTANCE: PackageItem = {
+  title: "MOBILITY ASSISTANCE",
+  text: "Osoba zadužena za organizaciju i zakazivanje svih aktivnosti vezanih za vozilo, uključujući servise, zamenu pneumatika, registraciju i druge potrebne intervencije, uz pružanje operativne podršku i koordinaciju svih obaveza u vezi sa vozilom.",
+};
+const TIRE_CHANGE: PackageItem = {
+  title: "ZAMENA I SKLADIŠTE PNEUMATIKA",
+  text: "Sezonska zamena zimskih i letnjih pneumatika, bez dodatnih troškova",
+};
+
+function kasko(pkg: PackageId, opts: PackageOptions): PackageItem {
+  const fixed = opts.kaskoFixedEur ?? KASKO_DEFAULTS[pkg].fixedEur;
+  const percent = opts.kaskoPercent ?? KASKO_DEFAULTS[pkg].percent;
+  const limit = Math.round((fixed * 100) / percent);
+  return {
     title: "KASKO OSIGURANJE",
-    text: "Fiksno učešće u šteti od 250 € do 650 €, zavisno od vozila. Relativno učešće 10% iznosa štete.",
-  },
-  pro: {
-    title: "KASKO OSIGURANJE",
-    text: "Fiksno učešće u šteti od 150 € do 650 €, zavisno od vozila, ili relativno učešće 5% iznosa štete.",
-  },
-};
-const GUME: Record<PackageId, PackageItem> = {
-  essential: {
-    title: "GUME",
-    text: "Standard klasa. Zamena guma, nabavka zimskih i letnjih guma i čuvanje guma (hotel za gume).",
-  },
-  pro: {
-    title: "GUME",
-    text: "Premium klasa. Zamena guma, nabavka zimskih i letnjih guma i čuvanje guma. Smart Drive paket za gume: popravka na licu mesta, zamena rezervnom gumom, šlep do vulkanizera, nabavka i montaža guma bez troškova.",
-  },
-};
-const FLEET: Record<PackageId, PackageItem> = {
-  essential: {
-    title: "FLEET ASSISTANCE",
-    text: "Opciono. Osoba koja preuzima brigu o vozilu i obavlja zadatke na terenu.",
-  },
-  pro: {
-    title: "FLEET ASSISTANCE",
-    text: "Uključeno, na teritoriji Beograda. Osoba koja preuzima brigu o vozilu i obavlja zadatke na terenu.",
-  },
-};
-const ROADSIDE_PRO: PackageItem = {
-  title: "POMOĆ NA PUTU",
-  text: "24/7, šlep do najbližeg ovlašćenog servisa u slučaju kvara ili oštećenja guma. Srbija i Evropa (AMSS).",
-};
+    text: `Apsolutno učešće u šteti ${eur(fixed)}€ (fiksno do iznosa štete ${eur(limit)}€)\nRelativno učešće u šteti ${percent}% (procentualno iznosu štete preko ${eur(limit)}€)`,
+  };
+}
+
+function tirePackage(pkg: PackageId): PackageItem {
+  return pkg === "pro"
+    ? {
+        title: "PNEUMATIK PAKET - PRO",
+        text: "1x set letnjih pneumatika premium klase\n1x set zimskih pneumatika premium klase\nSmart Drive paket: popravka na licu mesta, zamena rezervnim pneumatikom, šlep do vulkanizera, nabavka i montaža pneumatika bez troškova",
+      }
+    : { title: "PNEUMATIK PAKET - ESSENTIAL", text: "1x set letnjih pneumatika\n1x set zimskih pneumatika" };
+}
+
+function maintenance(product: RentalType, pkg: PackageId, opts: PackageOptions): PackageItem {
+  const brand = opts.brand?.trim();
+  let text = `Sva redovna održavanja i servisne intervencije vrše se u ${brand ? `${brand} ovlašćenom` : "ovlašćenom"} servisu, u skladu sa fabričkom specifikacijom proizvođača.`;
+  if (pkg === "pro") {
+    text +=
+      product === "car_subscription"
+        ? "\nDetailing vozila i zaštitne PPF folije za premium automobile."
+        : "\nDetailing vozila jednom ili dva puta, zavisno od trajanja najma. Zaštitne PPF folije opciono.";
+  }
+  return { title: "ODRŽAVANJE VOZILA", text };
+}
 
 export function packageName(level: ServiceLevel, pkg: PackageId): string {
   return `${level === "full" ? "FULL" : "STANDARD"} SERVICE – ${pkg === "pro" ? "PRO" : "ESSENTIAL"} PACKAGE`;
 }
 
-export function packageItems(product: RentalType, level: ServiceLevel, pkg: PackageId): PackageItem[] {
-  if (level === "standard") return [REGISTRACIJA, KASKO[pkg], ADVISOR];
+export function packageItems(
+  product: RentalType,
+  level: ServiceLevel,
+  pkg: PackageId,
+  opts: PackageOptions = {},
+): PackageItem[] {
+  if (level === "standard") return [REGISTRACIJA, kasko(pkg, opts), ADVISOR];
 
-  if (product === "car_subscription") {
-    return [
-      REGISTRACIJA,
-      KASKO[pkg],
-      GUME[pkg],
-      {
-        title: "ODRŽAVANJE",
-        text:
-          pkg === "pro"
-            ? "Redovno i vanredno održavanje vozila. Detailing jednom. Zaštitne PPF folije za premium automobile."
-            : "Redovno i vanredno održavanje vozila. Detailing jednom, zavisno od trajanja zakupa.",
-      },
+  const items: PackageItem[] = [
+    REGISTRACIJA,
+    TIRE_CHANGE,
+    tirePackage(pkg),
+    kasko(pkg, opts),
+    maintenance(product, pkg, opts),
+  ];
+  if (pkg === "pro") {
+    items.push(
       {
         title: "ZAMENSKO VOZILO",
         text:
-          pkg === "pro"
-            ? "Kvar pod garancijom: neograničeno.\nSaobraćajna nezgoda krivicom drugog učesnika: 10 dana.\nSaobraćajna nezgoda krivicom korisnika: 7 dana."
-            : "Kvar pod garancijom: neograničeno.\nSaobraćajna nezgoda krivicom drugog učesnika: 7 dana.\nSaobraćajna nezgoda krivicom korisnika: uz doplatu.",
+          product === "car_subscription"
+            ? "Kvar pod garancijom: neograničeno\nSaobraćajna nezgoda krivicom drugog učesnika: 10 dana\nSaobraćajna nezgoda krivicom korisnika: 7 dana"
+            : "10 dana godišnje, u svakoj situaciji. Neiskorišćeni dani se ne prenose u narednu godinu.",
       },
-      pkg === "pro" ? ROADSIDE_PRO : { title: "POMOĆ NA PUTU", text: "24/7, uz doplatu." },
-      ADVISOR,
-      FLEET[pkg],
-    ];
+      {
+        title: "POMOĆ NA PUTU",
+        text: "24/7, šlep do najbližeg ovlašćenog servisa u slučaju kvara ili oštećenja pneumatika. Srbija i Evropa (AMSS).",
+      },
+    );
   }
-
-  // Lease to Own (full service) and Business Rent share the same package text.
-  const items: PackageItem[] = [
-    REGISTRACIJA,
-    KASKO[pkg],
-    GUME[pkg],
-    {
-      title: "ODRŽAVANJE",
-      text:
-        pkg === "pro"
-          ? "Redovno i vanredno održavanje vozila. Detailing jednom ili dva puta, zavisno od trajanja najma. Zaštitne PPF folije opciono."
-          : "Redovno i vanredno održavanje vozila. Detailing jednom.",
-    },
-    {
-      title: "ZAMENSKO VOZILO",
-      text:
-        pkg === "pro"
-          ? "10 dana godišnje, u svakoj situaciji. Neiskorišćeni dani se ne prenose u narednu godinu."
-          : "7 dana godišnje u slučaju garancijske popravke. Neiskorišćeni dani se ne prenose u narednu godinu.",
-    },
-    pkg === "pro"
-      ? ROADSIDE_PRO
-      : {
-          title: "POMOĆ NA PUTU",
-          text: "24/7, šlep do najbližeg ovlašćenog servisa u slučaju kvara ili oštećenja guma. Srbija (Smart Drive) ili Srbija i Evropa (AMSS).",
-        },
-    ADVISOR,
-  ];
-  if (product === "business_rent" || pkg === "pro") items.push(FLEET[pkg]);
+  items.push(ADVISOR, ASSISTANCE);
+  if (pkg === "pro") {
+    items.push({
+      title: "FLEET ASSISTANCE",
+      text: "Na teritoriji Beograda. Osoba koja preuzima brigu o vozilu i obavlja zadatke na terenu.",
+    });
+  }
   return items;
 }
 

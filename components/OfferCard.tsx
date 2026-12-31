@@ -60,7 +60,7 @@ function OfferDocument({ offer }: { offer: Offer }) {
           <Spec label="Godina proizvodnje" value={car.year} />
           <Spec label="Boja" value={car.color} />
           <Spec label="Broj sedišta" value={car.seats} />
-          <Spec label="Pređena km" value={car.mileageKm != null ? `${num(car.mileageKm)}km` : null} />
+          <Spec label="Kilometraža" value={car.mileageKm != null ? `${num(car.mileageKm)}km` : null} />
         </div>
 
         <div className="my-8 flex h-[90mm] items-center justify-center">
@@ -147,7 +147,7 @@ async function downloadDocx(offer: Offer): Promise<"ok" | "no-photo"> {
 export default function OfferCard({ offer, printable }: { offer: Offer; printable: boolean }) {
   const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo">("idle");
   const rate = `${num(offer.monthlyRateEur)} € ${offer.rateSuffix}`;
-  const extra = offer.summary.filter((l) => !["Period najma", "Ugovorena kilometraža", "Mesečna rata"].includes(l.label));
+  const extra = offer.summary.filter((l) => !["Period najma", "Ugovorena kilometraža"].includes(l.label) && !l.label.startsWith("Mesečna rata"));
   return (
     <div className={"rounded-2xl border border-slate-200 bg-white shadow-sm " + (printable ? "print-flow" : "no-print")}>
       <div className="no-print border-b border-slate-200 p-5">

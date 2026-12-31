@@ -71,7 +71,7 @@ export async function buildOfferDocx(offer: Offer, photo: Buffer | null): Promis
     ["Godina proizvodnje", car.year],
     ["Boja", car.color],
     ["Broj sedišta", car.seats],
-    ["Pređena km", car.mileageKm != null ? `${num(car.mileageKm)}km` : null],
+    ["Kilometraža", car.mileageKm != null ? `${num(car.mileageKm)}km` : null],
   ];
   const present = specs.filter(([, v]) => v != null && v !== "");
   const rows: TableRow[] = [];
@@ -110,14 +110,48 @@ export async function buildOfferDocx(offer: Offer, photo: Buffer | null): Promis
   }
 
   const page1: (Paragraph | Table)[] = [
-    new Paragraph({
-      children: [
-        new ImageRun({ type: "jpg", data: Buffer.from(LOGO_JPG_BASE64, "base64"), transformation: { width: 250, height: 22 } }),
+    new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      borders: { ...NO_BORDERS, insideHorizontal: NO_BORDER, insideVertical: NO_BORDER },
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              borders: NO_BORDERS,
+              width: { size: 62, type: WidthType.PERCENTAGE },
+              children: [
+                new Paragraph({
+                  children: [
+                    new ImageRun({
+                      type: "jpg",
+                      data: Buffer.from(LOGO_JPG_BASE64, "base64"),
+                      transformation: { width: 250, height: 22 },
+                    }),
+                  ],
+                }),
+                ...["Biz rent sharing economy doo", "PIB-111265460", "MB-21452092", "Bulevar JNA 123V, Beograd, Voždovac"].map(
+                  (line) => new Paragraph({ children: [text(line, { size: 18, bold: true })] }),
+                ),
+              ],
+            }),
+            // Brand wordmark, top right, as on the hand-made offers. Plain text so it can be replaced with a logo.
+            new TableCell({
+              borders: NO_BORDERS,
+              width: { size: 38, type: WidthType.PERCENTAGE },
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  spacing: { before: 120 },
+                  children: [
+                    new TextRun({ text: (car.brand ?? "").toUpperCase(), font: FONT, size: 44, bold: true, characterSpacing: 80 }),
+                  ],
+                }),
+              ],
+            }),
+          ],
+        }),
       ],
     }),
-    ...["Biz rent sharing economy doo", "PIB-111265460", "MB-21452092", "Bulevar JNA 123V, Beograd, Voždovac"].map(
-      (line) => new Paragraph({ children: [text(line, { size: 18, bold: true })] }),
-    ),
     blank(300),
     new Paragraph({
       alignment: AlignmentType.CENTER,

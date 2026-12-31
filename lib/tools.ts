@@ -57,6 +57,8 @@ export const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
         downPaymentPercent: { type: "number", description: "lease_to_own only: učešće, 10 to 50. Default 20." },
         buyoutPercent: { type: "number", description: "lease_to_own only: otkup, 10 to 20. Default 20." },
         depositEur: { type: "number", description: "Only if the employee sets a specific deposit amount" },
+        kaskoFixedEur: { type: "number", description: "Only if the employee names a kasko fixed excess (apsolutno učešće) in EUR other than the package default" },
+        kaskoPercent: { type: "number", description: "Only if the employee names a kasko relative excess percentage other than the package default" },
         clientName: { type: "string", description: "Client the offer is for, if known" },
         modelName: {
           type: "string",
@@ -96,6 +98,8 @@ const offerSchema = z.object({
   downPaymentPercent: z.number().optional(),
   buyoutPercent: z.number().optional(),
   depositEur: z.number().nonnegative().optional(),
+  kaskoFixedEur: z.number().positive().max(5000).optional(),
+  kaskoPercent: z.number().min(1).max(50).optional(),
   clientName: z.string().max(200).optional(),
   modelName: z.string().max(120).optional(),
   carPriceEur: z.number().positive().max(2_000_000).optional(),
@@ -178,6 +182,8 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       downPaymentPercent: input.downPaymentPercent,
       buyoutPercent: input.buyoutPercent,
       depositEur: input.depositEur,
+      kaskoFixedEur: input.kaskoFixedEur,
+      kaskoPercent: input.kaskoPercent,
       monthlyRateOverrideEur: input.monthlyRateEur,
       isDraft: !input.final,
     });
@@ -207,7 +213,7 @@ export function systemPrompt(employeeName: string): string {
   return `You are the BizRent offer assistant. BizRent (Biz rent sharing economy doo, Belgrade) offers cars to clients through these rental types, with the options published on bizrent.rs:
 ${products}
 
-Service packages for every rental type: essential and pro. Essential has standard tyres, kasko with a higher excess and a narrower replacement-car and roadside cover. PRO has premium tyres with the Smart Drive tyre service, a lower kasko excess, wider replacement-car cover, roadside assistance in Serbia and Europe, and Fleet Assistance in Belgrade. The exact package text is added to the document automatically.
+Service packages for every rental type: essential and pro. Full service Essential covers registration, seasonal tyre change and storage, one summer and one winter tyre set, kasko (default excess 200 EUR fixed, 10% relative), maintenance at the brand's authorised service, Mobility Advisor and Mobility Assistance. PRO has premium tyres with the Smart Drive tyre service, a lower kasko excess (default 150 EUR, 5%), a replacement car, roadside assistance in Serbia and Europe, and Fleet Assistance in Belgrade. Standard service (lease_to_own only) covers registration, kasko and Mobility Advisor. The exact package text is added to the document automatically; if the employee names a different kasko excess, pass kaskoFixedEur and kaskoPercent.
 
 You help a BizRent employee (${employeeName}) put together a complete client offer in a chat. Collect, with as few questions as possible:
 1. The car. The employee describes what the client wants; search polovniautomobili.com with search_cars and let the employee pick one of the listings shown. If a search comes back empty or thin, loosen the criteria yourself once and say what you changed.

@@ -73,6 +73,8 @@ export interface OfferInput {
   downPaymentPercent?: number;
   buyoutPercent?: number;
   depositEur?: number;
+  kaskoFixedEur?: number;
+  kaskoPercent?: number;
   monthlyRateOverrideEur?: number;
   isDraft: boolean;
 }
@@ -152,7 +154,7 @@ export function buildOffer(input: OfferInput): Offer {
 
   const summary: Offer["summary"] = [{ label: "Period najma", value: `${termMonths} meseci` }];
   if (!lease || full) summary.push({ label: "Ugovorena kilometraža", value: `${num(contractedKm)}km` });
-  summary.push({ label: "Mesečna rata", value: `${num(monthlyRate)}€`, suffix: vatWord });
+  summary.push({ label: `Mesečna rata ${termMonths}mes`, value: `${num(monthlyRate)}€`, suffix: vatWord });
   if (lease) {
     summary.push({ label: "Učešće", value: `${downPct}% - ${num(downEur)}€` });
     summary.push({ label: "Otkup", value: `${buyoutPct}% - ${num(buyoutEur)}€` });
@@ -172,7 +174,11 @@ export function buildOffer(input: OfferInput): Offer {
     serviceLevel: input.serviceLevel,
     packageId: pkg,
     packageName: packageName(input.serviceLevel, pkg),
-    packageItems: packageItems(product.id, input.serviceLevel, pkg),
+    packageItems: packageItems(product.id, input.serviceLevel, pkg, {
+      brand: car.brand,
+      kaskoFixedEur: input.kaskoFixedEur,
+      kaskoPercent: input.kaskoPercent,
+    }),
     car,
     termMonths,
     contractedKm,
