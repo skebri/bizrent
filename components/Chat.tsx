@@ -247,18 +247,18 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
       <div className="print-flow flex-1 overflow-y-auto">
         <div className="print-flow mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-6">
           {lead && (
-            <div className="no-print rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm">
+            <div className="no-print rounded-2xl border border-accent/40 bg-mint p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   Ponuda za leada: <b>{lead.name}</b>
                   {lead.company && lead.company !== lead.name && <> · {lead.company}</>}
                 </div>
-                <a href={`/sales?lead=${lead.id}`} className="font-semibold text-blue-700 hover:underline">
+                <a href={`/sales?lead=${lead.id}`} className="font-semibold text-link hover:underline">
                   Nazad na lead
                 </a>
               </div>
               {lead.lastReply && (
-                <blockquote className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap border-l-2 border-blue-300 pl-3 text-slate-700">
+                <blockquote className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap border-l-2 border-accent/40 pl-3 text-ink">
                   {lead.lastReply}
                 </blockquote>
               )}

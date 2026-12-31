@@ -117,10 +117,10 @@ export default function RentalDrawer({
   return (
     <Drawer title={rental ? `Najam: ${rental.vehicle}` : "Novi najam"} onClose={onClose}>
       {rental && (
-        <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-          <div className="mb-2 text-xs font-semibold text-slate-500">Rokovi</div>
+        <div className="mb-4 rounded-box border border-line bg-surface p-3">
+          <div className="mb-2 text-xs font-semibold text-ink-muted">Rokovi</div>
           {deadlines.length === 0 ? (
-            <p className="text-sm text-slate-500">Popunite deo „Praćenje vozila“ ispod da bi se ovde pojavili rokovi.</p>
+            <p className="text-sm text-ink-muted">Popunite deo „Praćenje vozila“ ispod da bi se ovde pojavili rokovi.</p>
           ) : (
             <ul className="space-y-1 text-sm">
               {deadlines.map((d) => (

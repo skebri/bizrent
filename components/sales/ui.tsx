@@ -167,8 +167,8 @@ export const rowClass = "cursor-pointer border-t border-line/70 transition-color
 
 /** Text colour for a deadline: red when overdue, amber when close. */
 export const LEVEL_TEXT: Record<string, string> = {
-  overdue: "text-red-700 font-semibold",
-  soon: "text-amber-700 font-semibold",
+  overdue: "text-danger font-semibold",
+  soon: "text-warn font-semibold",
   ok: "text-ink",
 };
 export const LEVEL_TONE: Record<string, string> = { overdue: "red", soon: "amber", ok: "slate" };

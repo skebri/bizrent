@@ -46,9 +46,9 @@ function DeadlineCell({ deadline, detail }: { deadline?: Deadline; detail?: stri
           {deadline.dueDate && <div className="text-xs font-normal">{deadlineText(deadline)}</div>}
         </div>
       ) : (
-        <span className="text-slate-400">nije uneto</span>
+        <span className="text-ink-muted">nije uneto</span>
       )}
-      {detail && <div className="mt-0.5 text-xs text-slate-500">{detail}</div>}
+      {detail && <div className="mt-0.5 text-xs text-ink-muted">{detail}</div>}
     </td>
   );
 }
@@ -171,12 +171,12 @@ export default function SalesPanel() {
     .sort((a, b) => urgency(a) - urgency(b));
   const shownTracked = tracked.filter((t) => matches(search, t.rental.vehicle, t.rental.clientName, t.rental.plate));
 
-  if (!loaded) return <div className="p-8 text-center text-sm text-slate-500">Učitavam…</div>;
+  if (!loaded) return <div className="p-8 text-center text-sm text-ink-muted">Učitavam…</div>;
   if (loadError && !overview) {
     return (
-      <div className="mx-auto mt-10 max-w-xl rounded-2xl border border-slate-200 bg-white p-6">
+      <div className="mx-auto mt-10 max-w-xl rounded-card border border-line bg-white p-6">
         <h2 className="text-lg font-bold">{loadError.noDatabase ? "Baza podataka još nije povezana" : "Panel nije dostupan"}</h2>
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="mt-2 text-sm text-ink-muted">
           {loadError.noDatabase
             ? "U Vercel-u otvorite Storage, izaberite Neon bazu i povežite je sa projektom bizrent (Connect Project), pa ponovo pokrenite deploy."
             : loadError.text}
@@ -198,8 +198,8 @@ export default function SalesPanel() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
-        <div className="flex gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-white px-4">
+        <div className="flex min-w-0 max-w-full gap-1 overflow-x-auto">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -207,8 +207,8 @@ export default function SalesPanel() {
                 setTab(t.id);
                 setSearch("");
               }}
-              className={`border-b-2 px-3 py-3 text-sm font-semibold ${
-                tab === t.id ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"
+              className={`whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold transition-colors ${
+                tab === t.id ? "border-navy text-ink" : "border-transparent text-ink-muted hover:text-ink"
               }`}
             >
               {t.label}
@@ -216,12 +216,12 @@ export default function SalesPanel() {
               {t.id === "clients" && ` (${clients.length})`}
               {t.id === "rentals" && ` (${rentals.length})`}
               {t.id === "deadlines" && dueSoon.length > 0 && (
-                <span className="ml-1.5 rounded-full bg-red-600 px-1.5 py-0.5 text-xs text-white">{dueSoon.length}</span>
+                <span className="ml-1.5 rounded-full bg-danger px-1.5 py-0.5 text-xs text-white">{dueSoon.length}</span>
               )}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-3 py-2 text-xs text-slate-500">
+        <div className="flex items-center gap-3 py-2 text-xs text-ink-muted">
           {sync_?.configured ? (
             <>
               <span>
@@ -240,7 +240,7 @@ export default function SalesPanel() {
       <div className="flex-1 overflow-y-auto p-4">
         <div className="mx-auto max-w-6xl">
           {syncNote && (
-            <div className={`mb-4 rounded-lg p-3 text-sm ${syncNote.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>
+            <div className={`mb-4 rounded-tile p-3 text-sm ${syncNote.ok ? "bg-mint text-green-ink" : "bg-danger-soft text-danger"}`}>
               {syncNote.text}
             </div>
           )}
@@ -254,14 +254,14 @@ export default function SalesPanel() {
                   { label: "Aktivni najmovi", value: String(overview.rentalsActive) },
                   { label: "Mesečni prihod od aktivnih", value: eur(overview.monthlyActiveEur) },
                 ].map((card) => (
-                  <div key={card.label} className="rounded-xl border border-slate-200 bg-white p-4">
-                    <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+                  <div key={card.label} className="rounded-box border border-line bg-white p-4">
+                    <div className="text-xs font-semibold text-ink-muted">{card.label}</div>
                     <div className="mt-1 text-2xl font-bold">{card.value}</div>
                   </div>
                 ))}
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="rounded-box border border-line bg-white p-4">
                 <h3 className="mb-3 text-sm font-bold">Leadovi po statusu</h3>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
                   {LEAD_STAGES.map((s) => (
@@ -273,7 +273,7 @@ export default function SalesPanel() {
                         setSearch("");
                         setTab("leads");
                       }}
-                      className="rounded-lg border border-slate-200 p-3 text-left hover:bg-slate-50"
+                      className="rounded-tile border border-line p-3 text-left hover:bg-surface"
                     >
                       <Badge tone={s.tone}>{s.label}</Badge>
                       <div className="mt-2 text-xl font-bold">{overview.stageCounts[s.id]}</div>
@@ -283,15 +283,15 @@ export default function SalesPanel() {
               </div>
 
               <div className="grid gap-4 lg:grid-cols-2">
-                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="rounded-box border border-line bg-white p-4">
                   <div className="mb-3 flex items-center justify-between">
                     <h3 className="text-sm font-bold">Rokovi koji kasne ili stižu uskoro</h3>
-                    <button className="text-xs font-semibold text-slate-500 hover:underline" onClick={() => setTab("deadlines")}>
+                    <button className="text-xs font-semibold text-ink-muted hover:underline" onClick={() => setTab("deadlines")}>
                       Svi rokovi
                     </button>
                   </div>
                   {dueSoon.length === 0 ? (
-                    <p className="text-sm text-slate-500">Nema rokova u narednih 60 dana.</p>
+                    <p className="text-sm text-ink-muted">Nema rokova u narednih 60 dana.</p>
                   ) : (
                     <ul className="space-y-2 text-sm">
                       {dueSoon.slice(0, 12).map((d) => (
@@ -305,10 +305,10 @@ export default function SalesPanel() {
                     </ul>
                   )}
                 </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="rounded-box border border-line bg-white p-4">
                   <h3 className="mb-3 text-sm font-bold">Poslednje aktivnosti iz lemlist-a</h3>
                   {overview.recentActivities.length === 0 ? (
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-ink-muted">
                       {sync_?.configured ? "Još nema aktivnosti. Pokrenite sinhronizaciju." : "lemlist nije povezan."}
                     </p>
                   ) : (
@@ -316,7 +316,7 @@ export default function SalesPanel() {
                       {overview.recentActivities.map((a) => (
                         <li key={a.id}>
                           <button className="w-full text-left hover:underline" onClick={() => setOpen({ kind: "lead", id: a.leadId })}>
-                            <span className="text-slate-500">{fmtDateTime(a.createdAt)}</span> · <b>{a.leadName}</b> · {activityLabel(a.type)}
+                            <span className="text-ink-muted">{fmtDateTime(a.createdAt)}</span> · <b>{a.leadName}</b> · {activityLabel(a.type)}
                           </button>
                         </li>
                       ))}
@@ -325,7 +325,7 @@ export default function SalesPanel() {
                 </div>
               </div>
               {sync_?.lastMessage && (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-ink-muted">
                   Poslednja sinhronizacija: {sync_.lastMessage}
                   {sync_.webhookActive && " Promene iz lemlist-a stižu i odmah, bez čekanja."}
                 </p>
@@ -360,7 +360,7 @@ export default function SalesPanel() {
                     ))}
                   </select>
                 )}
-                <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                <label className="flex cursor-pointer items-center gap-2 rounded-tile border border-line bg-white px-3 py-2 text-sm">
                   <input type="checkbox" checked={repliedOnly} onChange={(e) => setRepliedOnly(e.target.checked)} />
                   Odgovorili ({repliedCount})
                 </label>
@@ -393,30 +393,30 @@ export default function SalesPanel() {
                           <tr key={l.id} className={rowClass} onClick={() => setOpen({ kind: "lead", id: l.id })}>
                             <td className={td}>
                               <div className="font-semibold">{leadName(l)}</div>
-                              <div className="text-xs text-slate-500">{l.email}</div>
+                              <div className="text-xs text-ink-muted">{l.email}</div>
                               {l.lastReplyText && (
-                                <div className="mt-1 line-clamp-2 max-w-md rounded bg-amber-50 px-2 py-1 text-xs text-slate-700">
+                                <div className="mt-1 line-clamp-2 max-w-md rounded bg-warn-soft px-2 py-1 text-xs text-ink">
                                   {l.lastReplyText.slice(0, 220)}
                                 </div>
                               )}
                             </td>
                             <td className={td}>
                               {l.companyName}
-                              {l.jobTitle && <div className="text-xs text-slate-500">{l.jobTitle}</div>}
+                              {l.jobTitle && <div className="text-xs text-ink-muted">{l.jobTitle}</div>}
                             </td>
                             <td className={td}>
                               <Badge tone={stage?.tone}>{stage?.label ?? l.stage}</Badge>
-                              {l.syncError && <div className="mt-1 text-xs text-amber-700">nije poslato u lemlist</div>}
+                              {l.syncError && <div className="mt-1 text-xs text-warn">nije poslato u lemlist</div>}
                             </td>
-                            <td className={td}>{l.lemlistCampaignName ?? <span className="text-slate-400">ručno dodat</span>}</td>
+                            <td className={td}>{l.lemlistCampaignName ?? <span className="text-ink-muted">ručno dodat</span>}</td>
                             <td className={td}>
                               {l.lastActivityType ? (
                                 <>
                                   {activityLabel(l.lastActivityType)}
-                                  <div className="text-xs text-slate-500">{fmtDateTime(l.lastActivityAt)}</div>
+                                  <div className="text-xs text-ink-muted">{fmtDateTime(l.lastActivityAt)}</div>
                                 </>
                               ) : (
-                                <span className="text-slate-400">{activityLabel(l.lemlistState)}</span>
+                                <span className="text-ink-muted">{activityLabel(l.lemlistState)}</span>
                               )}
                             </td>
                           </tr>
@@ -425,7 +425,7 @@ export default function SalesPanel() {
                     </tbody>
                   </table>
                   {shownLeads.length > 500 && (
-                    <div className="border-t border-slate-100 p-3 text-center text-xs text-slate-500">
+                    <div className="border-t border-line/70 p-3 text-center text-xs text-ink-muted">
                       Prikazano prvih 500 od {shownLeads.length}. Suzite pretragu.
                     </div>
                   )}
@@ -465,16 +465,16 @@ export default function SalesPanel() {
                         <tr key={c.id} className={rowClass} onClick={() => setOpen({ kind: "client", id: c.id })}>
                           <td className={td}>
                             <div className="font-semibold">{c.name}</div>
-                            <div className="text-xs text-slate-500">{CLIENT_KINDS.find((k) => k.id === c.kind)?.label}</div>
+                            <div className="text-xs text-ink-muted">{CLIENT_KINDS.find((k) => k.id === c.kind)?.label}</div>
                           </td>
                           <td className={td}>
                             {c.contactPerson}
-                            <div className="text-xs text-slate-500">{[c.email, c.phone].filter(Boolean).join(" · ")}</div>
+                            <div className="text-xs text-ink-muted">{[c.email, c.phone].filter(Boolean).join(" · ")}</div>
                           </td>
                           <td className={td}>{c.pib}</td>
                           <td className={td}>
                             {c.activeRentals} aktivnih
-                            <div className="text-xs text-slate-500">{c.totalRentals} ukupno</div>
+                            <div className="text-xs text-ink-muted">{c.totalRentals} ukupno</div>
                           </td>
                           <td className={`${td} text-right`}>{c.monthlyEur ? eur(c.monthlyEur) : ""}</td>
                         </tr>
@@ -540,13 +540,13 @@ export default function SalesPanel() {
                           <tr key={r.id} className={rowClass} onClick={() => setOpen({ kind: "rental", id: r.id })}>
                             <td className={td}>
                               <div className="font-semibold">{r.vehicle}</div>
-                              <div className="text-xs text-slate-500">{r.plate}</div>
+                              <div className="text-xs text-ink-muted">{r.plate}</div>
                             </td>
                             <td className={td}>{r.clientName}</td>
                             <td className={td}>{RENTAL_TYPES.find((t) => t.id === r.rentalType)?.label}</td>
                             <td className={td}>
                               {r.startDate ? `${fmtDate(r.startDate)} do ${fmtDate(r.endDate) || "?"}` : ""}
-                              {r.termMonths != null && <div className="text-xs text-slate-500">{r.termMonths} meseci</div>}
+                              {r.termMonths != null && <div className="text-xs text-ink-muted">{r.termMonths} meseci</div>}
                             </td>
                             <td className={`${td} text-right`}>{eur(r.monthlyRateEur)}</td>
                             <td className={td}>
@@ -566,9 +566,9 @@ export default function SalesPanel() {
             <>
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 {searchBox("Pretraga: vozilo, klijent, tablice")}
-                <span className="ml-auto text-xs text-slate-500">
-                  <span className="font-semibold text-red-700">crveno</span> kasni ·{" "}
-                  <span className="font-semibold text-amber-700">narandžasto</span> u narednih 60 dana ili 2.000 km
+                <span className="ml-auto text-xs text-ink-muted">
+                  <span className="font-semibold text-danger">crveno</span> kasni ·{" "}
+                  <span className="font-semibold text-warn">narandžasto</span> u narednih 60 dana ili 2.000 km
                 </span>
               </div>
               {shownTracked.length === 0 ? (
@@ -596,16 +596,16 @@ export default function SalesPanel() {
                         <tr key={r.id} className={rowClass} onClick={() => setOpen({ kind: "rental", id: r.id })}>
                           <td className={td}>
                             <div className="font-semibold">{r.vehicle}</div>
-                            <div className="text-xs text-slate-500">{[r.plate, r.clientName].filter(Boolean).join(" · ")}</div>
+                            <div className="text-xs text-ink-muted">{[r.plate, r.clientName].filter(Boolean).join(" · ")}</div>
                           </td>
                           <td className={td}>
                             {r.currentKm != null ? (
                               <>
                                 {r.currentKm.toLocaleString("sr-RS")} km
-                                {r.kmUpdatedOn && <div className="text-xs text-slate-500">očitano {fmtDate(r.kmUpdatedOn)}</div>}
+                                {r.kmUpdatedOn && <div className="text-xs text-ink-muted">očitano {fmtDate(r.kmUpdatedOn)}</div>}
                               </>
                             ) : (
-                              <span className="text-slate-400">nije uneto</span>
+                              <span className="text-ink-muted">nije uneto</span>
                             )}
                           </td>
                           {DEADLINE_COLUMNS.map((c) => (

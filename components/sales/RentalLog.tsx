@@ -84,7 +84,7 @@ export default function RentalLog({ rental, onRental }: { rental: Rental; onRent
   }
 
   return (
-    <div className="mt-6 border-t border-slate-200 pt-4">
+    <div className="mt-6 border-t border-line pt-4">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-sm font-bold">Dnevnik vozila</h3>
         {!adding && (
@@ -95,7 +95,7 @@ export default function RentalLog({ rental, onRental }: { rental: Rental; onRent
       </div>
 
       {adding && (
-        <div className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <div className="mb-3 rounded-box border border-line bg-surface p-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectField label="Šta je urađeno" value={form.kind} onChange={set("kind")} options={EVENT_KINDS} />
             <TextField label="Datum" type="date" value={form.date} onChange={set("date")} />
@@ -114,7 +114,7 @@ export default function RentalLog({ rental, onRental }: { rental: Rental; onRent
             <button className={secondaryButton} disabled={busy} onClick={add}>
               Sačuvaj unos
             </button>
-            <button className="px-3 text-sm text-slate-500 hover:underline" onClick={() => setAdding(false)}>
+            <button className="px-3 text-sm text-ink-muted hover:underline" onClick={() => setAdding(false)}>
               Odustani
             </button>
           </div>
@@ -123,25 +123,25 @@ export default function RentalLog({ rental, onRental }: { rental: Rental; onRent
       <ErrorNote text={error} />
 
       {events === null ? (
-        !error && <p className="text-sm text-slate-500">Učitavam…</p>
+        !error && <p className="text-sm text-ink-muted">Učitavam…</p>
       ) : events.length === 0 ? (
-        <p className="text-sm text-slate-500">Još nema unosa. Kad se uradi servis, registracija ili zamena guma, dodajte unos i rokovi se sami pomeraju.</p>
+        <p className="text-sm text-ink-muted">Još nema unosa. Kad se uradi servis, registracija ili zamena guma, dodajte unos i rokovi se sami pomeraju.</p>
       ) : (
         <ul className="space-y-2">
           {events.map((e) => {
             const kind = EVENT_KINDS.find((k) => k.id === e.kind);
             return (
-              <li key={e.id} className="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm">
+              <li key={e.id} className="flex items-start gap-3 rounded-box border border-line p-3 text-sm">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <b>{fmtDate(e.date)}</b>
                     <Badge tone={kind?.tone}>{kind?.label ?? e.kind}</Badge>
-                    {e.km != null && <span className="text-slate-600">{e.km.toLocaleString("sr-RS")} km</span>}
-                    {e.costEur != null && <span className="text-slate-600">{eur(e.costEur)}</span>}
+                    {e.km != null && <span className="text-ink-muted">{e.km.toLocaleString("sr-RS")} km</span>}
+                    {e.costEur != null && <span className="text-ink-muted">{eur(e.costEur)}</span>}
                   </div>
-                  {(e.place || e.note) && <div className="mt-1 text-slate-600">{[e.place, e.note].filter(Boolean).join(" · ")}</div>}
+                  {(e.place || e.note) && <div className="mt-1 text-ink-muted">{[e.place, e.note].filter(Boolean).join(" · ")}</div>}
                 </div>
-                <button className="text-xs text-slate-400 hover:text-red-700" onClick={() => void remove(e.id)} aria-label="Obriši unos">
+                <button className="text-xs text-ink-muted hover:text-danger" onClick={() => void remove(e.id)} aria-label="Obriši unos">
                   Obriši
                 </button>
               </li>
