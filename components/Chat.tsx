@@ -6,7 +6,7 @@ import CarGrid from "./CarGrid";
 import OfferCard from "./OfferCard";
 
 type Item =
-  | { kind: "user"; text: string }
+  | { kind: "user"; text: string; files?: string[] }
   | { kind: "assistant"; text: string }
   | { kind: "cars"; cars: CarListing[]; searchUrl: string; totalFound: number | null }
   | { kind: "offer"; offer: Offer }
@@ -18,7 +18,69 @@ const EXAMPLES = [
   "Lease to Own: VW Passat karavan 2019 ili noviji, 48 meseci, učešće 20%",
 ];
 
+interface Attachment {
+  name: string;
+  /** Content block sent to the chat API. Word files are converted to text on the server. */
+  block: Record<string, unknown>;
+  bytes: number;
+}
+
+/** Vercel caps a request at 4.5 MB and the conversation is re-sent on every turn, so uploads share one budget. */
+const UPLOAD_BUDGET_BYTES = 2_800_000;
+const ACCEPT = ".pdf,.docx,.txt,.csv,image/jpeg,image/png,image/webp";
+
+const toBase64 = (buf: ArrayBuffer) => {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+
+/** Photos and scans are scaled down in the browser so they fit in the upload budget. */
+async function shrinkImage(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+
+async function readAttachment(file: File): Promise<Attachment> {
+  const name = file.name.slice(0, 120);
+  const ext = name.toLowerCase().split(".").pop();
+  if (file.type.startsWith("image/")) {
+    const data = await shrinkImage(file);
+    return { name, bytes: data.length, block: { type: "image", source: { type: "base64", media_type: "image/jpeg", data } } };
+  }
+  if (file.type === "application/pdf" || ext === "pdf") {
+    const data = toBase64(await file.arrayBuffer());
+    return {
+      name,
+      bytes: data.length,
+      block: { type: "document", source: { type: "base64", media_type: "application/pdf", data }, title: name },
+    };
+  }
+  if (ext === "docx") {
+    const data = toBase64(await file.arrayBuffer());
+    return { name, bytes: data.length, block: { type: "docx_upload", name, data } };
+  }
+  if (ext === "txt" || ext === "csv") {
+    const text = (await file.text()).slice(0, 60_000);
+    return { name, bytes: text.length, block: { type: "text", text: `Sadržaj priloženog dokumenta "${name}":\n\n${text}` } };
+  }
+  throw new Error("type");
+}
+
 export default function Chat() {
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [uploadedBytes, setUploadedBytes] = useState(0);
+  const [uploadError, setUploadError] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [apiMessages, setApiMessages] = useState<unknown[]>([]);
   const [input, setInput] = useState("");
@@ -34,13 +96,24 @@ export default function Chat() {
   const lastOfferIndex = items.findLastIndex((i) => i.kind === "offer");
 
   async function send(text: string) {
-    const trimmed = text.trim();
+    const files = attachments;
+    const trimmed = text.trim() || (files.length > 0 ? "Priložio sam dokumente za ponudu." : "");
     if (!trimmed || busy) return;
     setInput("");
+    setAttachments([]);
+    setUploadError("");
+    setUploadedBytes((n) => n + files.reduce((sum, f) => sum + f.bytes, 0));
     setBusy(true);
     setStatus("Razmišljam…");
-    setItems((prev) => [...prev, { kind: "user", text: trimmed }]);
-    const outgoing = [...apiMessages, { role: "user", content: trimmed }];
+    setItems((prev) => [...prev, { kind: "user", text: trimmed, files: files.map((f) => f.name) }]);
+    const content =
+      files.length === 0
+        ? trimmed
+        : [
+            ...files.flatMap((f) => [{ type: "text", text: `Priložen dokument: ${f.name}` }, f.block]),
+            { type: "text", text: trimmed },
+          ];
+    const outgoing = [...apiMessages, { role: "user", content }];
 
     const appendText = (delta: string) =>
       setItems((prev) => {
@@ -119,8 +192,33 @@ export default function Chat() {
     );
   }
 
+  async function addFiles(list: FileList | null) {
+    if (!list) return;
+    setUploadError("");
+    let used = uploadedBytes + attachments.reduce((sum, f) => sum + f.bytes, 0);
+    const added: Attachment[] = [];
+    for (const file of [...list].slice(0, 6)) {
+      try {
+        const attachment = await readAttachment(file);
+        if (used + attachment.bytes > UPLOAD_BUDGET_BYTES) {
+          setUploadError(`„${file.name}" je prevelik. Svi dokumenti u jednom razgovoru zajedno mogu imati oko 2 MB.`);
+          continue;
+        }
+        used += attachment.bytes;
+        added.push(attachment);
+      } catch {
+        setUploadError(`„${file.name}" nije podržan. Podržani su PDF, Word (.docx), slike i tekst.`);
+      }
+    }
+    setAttachments((prev) => [...prev, ...added]);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
   function reset() {
     if (busy) return;
+    setAttachments([]);
+    setUploadedBytes(0);
+    setUploadError("");
     setItems([]);
     setApiMessages([]);
     listingsRef.current.clear();
@@ -134,8 +232,9 @@ export default function Chat() {
             <div className="no-print rounded-2xl border border-slate-200 bg-white p-6">
               <h2 className="text-lg font-bold">Nova ponuda</h2>
               <p className="mt-1 text-sm text-slate-600">
-                Opišite koje vozilo klijent traži. Pronaći ću dostupne oglase, a zatim zajedno biramo period,
-                tip najma, period, paket i broj servisa.
+                Opišite koje vozilo klijent traži. Pronaći ću dostupne oglase, a zatim zajedno biramo tip najma,
+                period, paket i broj servisa. Možete i da priložite dokument (ponudu dilera, kaska, finansijske kuće,
+                hotela za gume): iz njega uzimam samo podatke o vozilu i iznose, a podaci tih firmi ne ulaze u ponudu.
               </p>
               <div className="mt-4 flex flex-col gap-2">
                 {EXAMPLES.map((example) => (
@@ -156,6 +255,13 @@ export default function Chat() {
               return (
                 <div key={index} className="no-print flex justify-end">
                   <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-blue-600 px-4 py-2 text-sm text-white">
+                    {item.files && item.files.length > 0 && (
+                      <div className="mb-1 flex flex-col gap-0.5 text-xs text-blue-100">
+                        {item.files.map((f, i) => (
+                          <span key={i}>📎 {f}</span>
+                        ))}
+                      </div>
+                    )}
                     {item.text}
                   </div>
                 </div>
@@ -200,7 +306,35 @@ export default function Chat() {
           send(input);
         }}
       >
+        {(attachments.length > 0 || uploadError) && (
+          <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-2 px-4 pt-3 text-xs">
+            {attachments.map((f, i) => (
+              <span key={i} className="flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-slate-700">
+                📎 {f.name}
+                <button
+                  type="button"
+                  aria-label={`Ukloni ${f.name}`}
+                  onClick={() => setAttachments((prev) => prev.filter((_, j) => j !== i))}
+                  className="ml-1 text-slate-500 hover:text-red-600"
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+            {uploadError && <span className="text-red-700">{uploadError}</span>}
+          </div>
+        )}
         <div className="mx-auto flex w-full max-w-4xl items-end gap-2 px-4 py-3">
+          <input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => addFiles(e.target.files)} />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={busy}
+            title="Dodaj dokument (ponuda dilera, kasko, finansiranje, hotel za gume…)"
+            className="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            📎 Dokument
+          </button>
           {items.length > 0 && (
             <button
               type="button"
@@ -226,7 +360,7 @@ export default function Chat() {
           />
           <button
             type="submit"
-            disabled={busy || !input.trim()}
+            disabled={busy || (!input.trim() && attachments.length === 0)}
             className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
           >
             Pošalji
