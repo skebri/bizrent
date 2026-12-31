@@ -1,0 +1,196 @@
+/** Shared between the server and the browser. Keep it free of server-only imports. */
+
+export const LEAD_STAGES = [
+  { id: "novi", label: "Novi", tone: "slate" },
+  { id: "kontaktiran", label: "Kontaktiran", tone: "blue" },
+  { id: "zainteresovan", label: "Zainteresovan", tone: "amber" },
+  { id: "ponuda", label: "Ponuda poslata", tone: "violet" },
+  { id: "pregovori", label: "Pregovori", tone: "orange" },
+  { id: "dobijen", label: "Dobijen", tone: "green" },
+  { id: "izgubljen", label: "Izgubljen", tone: "red" },
+] as const;
+export type LeadStage = (typeof LEAD_STAGES)[number]["id"];
+export const isLeadStage = (v: unknown): v is LeadStage => LEAD_STAGES.some((s) => s.id === v);
+
+export const RENTAL_TYPES = [
+  { id: "car_subscription", label: "Car Subscription" },
+  { id: "lease_to_own", label: "Lease to Own" },
+  { id: "business_rent", label: "Business Rent" },
+  { id: "rent_a_car", label: "Rent a Car" },
+] as const;
+export type SalesRentalType = (typeof RENTAL_TYPES)[number]["id"];
+export const isRentalType = (v: unknown): v is SalesRentalType => RENTAL_TYPES.some((s) => s.id === v);
+
+export const RENTAL_STATUSES = [
+  { id: "priprema", label: "U pripremi", tone: "slate" },
+  { id: "aktivan", label: "Aktivan", tone: "green" },
+  { id: "zavrsen", label: "Završen", tone: "blue" },
+  { id: "otkazan", label: "Otkazan", tone: "red" },
+] as const;
+export type RentalStatus = (typeof RENTAL_STATUSES)[number]["id"];
+export const isRentalStatus = (v: unknown): v is RentalStatus => RENTAL_STATUSES.some((s) => s.id === v);
+
+export const CLIENT_KINDS = [
+  { id: "pravno", label: "Pravno lice" },
+  { id: "preduzetnik", label: "Preduzetnik" },
+  { id: "fizicko", label: "Fizičko lice" },
+] as const;
+export type ClientKind = (typeof CLIENT_KINDS)[number]["id"];
+export const isClientKind = (v: unknown): v is ClientKind => CLIENT_KINDS.some((s) => s.id === v);
+
+export interface Lead {
+  id: string;
+  email: string | null;
+  firstName: string;
+  lastName: string;
+  companyName: string;
+  jobTitle: string;
+  phone: string;
+  linkedinUrl: string;
+  source: "lemlist" | "manual";
+  stage: LeadStage;
+  /** True once someone set the stage by hand; the sync then leaves it alone. */
+  stageManual: boolean;
+  notes: string;
+  clientId: string | null;
+  clientName: string | null;
+  lemlistLeadId: string | null;
+  lemlistCampaignId: string | null;
+  lemlistCampaignName: string | null;
+  /** lemlist's own state for the lead, e.g. emailsOpened. */
+  lemlistState: string | null;
+  emailStatus: string | null;
+  lastActivityAt: string | null;
+  lastActivityType: string | null;
+  /** Set when the last push of an edit to lemlist failed. */
+  syncError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LeadActivity {
+  id: string;
+  type: string;
+  createdAt: string;
+  campaignName: string | null;
+  subject: string | null;
+}
+
+export interface Client {
+  id: string;
+  kind: ClientKind;
+  name: string;
+  pib: string;
+  mb: string;
+  contactPerson: string;
+  email: string;
+  phone: string;
+  address: string;
+  notes: string;
+  leadId: string | null;
+  activeRentals: number;
+  totalRentals: number;
+  monthlyEur: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Rental {
+  id: string;
+  clientId: string;
+  clientName: string;
+  rentalType: SalesRentalType;
+  status: RentalStatus;
+  vehicle: string;
+  plate: string;
+  vin: string;
+  startDate: string | null;
+  endDate: string | null;
+  termMonths: number | null;
+  monthlyRateEur: number | null;
+  depositEur: number | null;
+  contractedKm: number | null;
+  packageName: string;
+  offerNumber: string;
+  contractNumber: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LemlistCampaign {
+  id: string;
+  name: string;
+  status: string;
+}
+
+export interface SyncStatus {
+  configured: boolean;
+  lastRunAt: string | null;
+  lastOk: boolean | null;
+  lastMessage: string | null;
+  webhookActive: boolean;
+}
+
+export interface Overview {
+  stageCounts: Record<LeadStage, number>;
+  leadsTotal: number;
+  clientsTotal: number;
+  rentalsActive: number;
+  monthlyActiveEur: number;
+  /** Active rentals ending within 60 days. */
+  expiring: Rental[];
+  recentActivities: (LeadActivity & { leadId: string; leadName: string })[];
+  campaigns: LemlistCampaign[];
+  sync: SyncStatus;
+}
+
+/** Readable names for the lemlist activity and state codes the team is likely to see. */
+const ACTIVITY_LABELS: Record<string, string> = {
+  emailsSent: "Email poslat",
+  emailsOpened: "Email otvoren",
+  emailsClicked: "Klik na link",
+  emailsReplied: "Odgovorio na email",
+  emailsBounced: "Email odbijen",
+  emailsFailed: "Slanje nije uspelo",
+  emailsUnsubscribed: "Odjavio se",
+  emailsInterested: "Zainteresovan (email)",
+  emailsNotInterested: "Nije zainteresovan (email)",
+  linkedinVisitDone: "Poseta LinkedIn profilu",
+  linkedinInviteDone: "LinkedIn poziv poslat",
+  linkedinInviteAccepted: "LinkedIn poziv prihvaćen",
+  linkedinSent: "LinkedIn poruka poslata",
+  linkedinOpened: "LinkedIn poruka otvorena",
+  linkedinReplied: "Odgovorio na LinkedIn-u",
+  linkedinInterested: "Zainteresovan (LinkedIn)",
+  linkedinNotInterested: "Nije zainteresovan (LinkedIn)",
+  aircallDone: "Poziv obavljen",
+  aircallInterested: "Zainteresovan (poziv)",
+  aircallNotInterested: "Nije zainteresovan (poziv)",
+  manualInterested: "Označen kao zainteresovan",
+  manualNotInterested: "Označen kao nezainteresovan",
+  meetingBooked: "Zakazan sastanak",
+  whatsappMessageSent: "WhatsApp poruka poslata",
+  whatsappReplied: "Odgovorio na WhatsApp-u",
+  smsSent: "SMS poslat",
+  smsReplied: "Odgovorio na SMS",
+  outOfOffice: "Automatski odgovor (odsutan)",
+  paused: "Pauziran",
+  resumed: "Nastavljen",
+  stopped: "Zaustavljen",
+  imported: "Uvezen",
+  scanned: "Skeniran",
+  skipped: "Preskočen",
+  reviewed: "Pregledan",
+  contacted: "Kontaktiran",
+  hooked: "Otvorio poruku",
+  attracted: "Kliknuo",
+  warmed: "Odgovorio",
+  interested: "Zainteresovan",
+  notInterested: "Nije zainteresovan",
+};
+export const activityLabel = (type: string | null | undefined): string =>
+  type ? (ACTIVITY_LABELS[type] ?? type) : "";
+
+export const leadName = (l: Pick<Lead, "firstName" | "lastName" | "email" | "companyName">): string =>
+  [l.firstName, l.lastName].filter(Boolean).join(" ") || l.email || l.companyName || "Bez imena";

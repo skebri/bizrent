@@ -18,6 +18,19 @@ the listing photo (print / PDF from the browser also works).
 - `auth.ts`: Microsoft sign-in, limited to the domains in `ALLOWED_EMAIL_DOMAINS`.
 - `components/OfferCard.tsx`: the offer document.
 
+## Sales panel (`/sales`)
+
+Leads, clients and rentals, stored in Postgres (`DATABASE_URL`; tables are created on first use).
+
+- `lib/sales/db.ts`: connection and schema. `lib/sales/store.ts`: queries.
+- `lib/sales/lemlist.ts`: lemlist API client. `lib/sales/sync.ts`: the sync.
+  - Pull: campaigns, their leads and recent activities, on the "Sinhronizuj" button and once a day by cron (`vercel.json`).
+  - Webhook: after the first sync on production the app registers `/api/lemlist/webhook` in lemlist, so events arrive as they happen.
+  - Push: a lead added in the panel can be added to a campaign; edits to name, company and job title go back to lemlist
+    (the only fields its API lets you change).
+  - A lead's status follows lemlist until someone sets it by hand in the panel.
+- Clients and rentals live only in the panel.
+
 ## Environment variables
 
 See `.env.example`. All of them are set in Vercel, never committed.

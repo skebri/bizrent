@@ -1,0 +1,528 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CLIENT_KINDS,
+  LEAD_STAGES,
+  RENTAL_STATUSES,
+  RENTAL_TYPES,
+  activityLabel,
+  leadName,
+  type Client,
+  type Lead,
+  type Overview,
+  type Rental,
+} from "@/lib/sales/types";
+import ClientDrawer from "./ClientDrawer";
+import LeadDrawer from "./LeadDrawer";
+import RentalDrawer from "./RentalDrawer";
+import { Badge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
+
+type Tab = "overview" | "leads" | "clients" | "rentals";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Pregled" },
+  { id: "leads", label: "Leadovi" },
+  { id: "clients", label: "Klijenti" },
+  { id: "rentals", label: "Najmovi" },
+];
+
+type Open =
+  | { kind: "lead"; id: string | null }
+  | { kind: "client"; id: string | null }
+  | { kind: "rental"; id: string | null; clientId?: string }
+  | null;
+
+const matches = (query: string, ...values: (string | null | undefined)[]) => {
+  const q = query.trim().toLowerCase();
+  return !q || values.some((v) => v?.toLowerCase().includes(q));
+};
+
+export default function SalesPanel() {
+  const [tab, setTab] = useState<Tab>("overview");
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [rentals, setRentals] = useState<Rental[]>([]);
+  const [loadError, setLoadError] = useState<{ text: string; noDatabase: boolean } | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [open, setOpen] = useState<Open>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [search, setSearch] = useState("");
+  const [stageFilter, setStageFilter] = useState("");
+  const [campaignFilter, setCampaignFilter] = useState("");
+  const [rentalStatusFilter, setRentalStatusFilter] = useState("");
+
+  const reload = useCallback(async () => {
+    try {
+      const [o, l, c, r] = await Promise.all([
+        api<Overview>("/api/sales/overview"),
+        api<{ leads: Lead[] }>("/api/sales/leads"),
+        api<{ clients: Client[] }>("/api/sales/clients"),
+        api<{ rentals: Rental[] }>("/api/sales/rentals"),
+      ]);
+      setOverview(o);
+      setLeads(l.leads);
+      setClients(c.clients);
+      setRentals(r.rentals);
+      setLoadError(null);
+    } catch (err) {
+      const e = err as Error & { code?: string };
+      setLoadError({ text: e.message, noDatabase: e.code === "no_database" });
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Data is fetched after mount; state is set only once the requests resolve.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void reload();
+  }, [reload]);
+
+  async function sync() {
+    setSyncing(true);
+    setSyncNote(null);
+    try {
+      const result = await api<{ ok: boolean; message: string }>("/api/lemlist/sync", "POST");
+      setSyncNote({ ok: result.ok, text: result.message });
+      await reload();
+    } catch (err) {
+      setSyncNote({ ok: false, text: err instanceof Error ? err.message : "Sinhronizacija nije uspela." });
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const campaignNames = useMemo(
+    () => [...new Set(leads.map((l) => l.lemlistCampaignName).filter((n): n is string => Boolean(n)))].sort(),
+    [leads],
+  );
+  const shownLeads = leads.filter(
+    (l) =>
+      (!stageFilter || l.stage === stageFilter) &&
+      (!campaignFilter || l.lemlistCampaignName === campaignFilter) &&
+      matches(search, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName, l.phone),
+  );
+  const shownClients = clients.filter((c) => matches(search, c.name, c.contactPerson, c.email, c.pib, c.phone));
+  const shownRentals = rentals.filter(
+    (r) =>
+      (!rentalStatusFilter || r.status === rentalStatusFilter) &&
+      matches(search, r.vehicle, r.clientName, r.plate, r.contractNumber, r.offerNumber),
+  );
+
+  if (!loaded) return <div className="p-8 text-center text-sm text-slate-500">Učitavam…</div>;
+  if (loadError && !overview) {
+    return (
+      <div className="mx-auto mt-10 max-w-xl rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 className="text-lg font-bold">{loadError.noDatabase ? "Baza podataka još nije povezana" : "Panel nije dostupan"}</h2>
+        <p className="mt-2 text-sm text-slate-600">
+          {loadError.noDatabase
+            ? "U Vercel-u otvorite Storage, izaberite Neon bazu i povežite je sa projektom bizrent (Connect Project), pa ponovo pokrenite deploy."
+            : loadError.text}
+        </p>
+        <button className={`${secondaryButton} mt-4`} onClick={() => void reload()}>
+          Pokušaj ponovo
+        </button>
+      </div>
+    );
+  }
+
+  const openLead = open?.kind === "lead" ? (leads.find((l) => l.id === open.id) ?? null) : null;
+  const openClient = open?.kind === "client" ? (clients.find((c) => c.id === open.id) ?? null) : null;
+  const openRental = open?.kind === "rental" ? (rentals.find((r) => r.id === open.id) ?? null) : null;
+  const sync_ = overview?.sync;
+  const searchBox = (placeholder: string) => (
+    <input className={`${controlClass} w-full max-w-xs`} placeholder={placeholder} value={search} onChange={(e) => setSearch(e.target.value)} />
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
+        <div className="flex gap-1">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => {
+                setTab(t.id);
+                setSearch("");
+              }}
+              className={`border-b-2 px-3 py-3 text-sm font-semibold ${
+                tab === t.id ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              {t.label}
+              {t.id === "leads" && ` (${leads.length})`}
+              {t.id === "clients" && ` (${clients.length})`}
+              {t.id === "rentals" && ` (${rentals.length})`}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-3 py-2 text-xs text-slate-500">
+          {sync_?.configured ? (
+            <>
+              <span>
+                {sync_.lastRunAt ? `lemlist: ${fmtDateTime(sync_.lastRunAt)}${sync_.lastOk === false ? " (greška)" : ""}` : "lemlist još nije sinhronizovan"}
+              </span>
+              <button className={secondaryButton} disabled={syncing} onClick={sync}>
+                {syncing ? "Sinhronizujem…" : "Sinhronizuj"}
+              </button>
+            </>
+          ) : (
+            <span>lemlist nije povezan</span>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4">
+        <div className="mx-auto max-w-6xl">
+          {syncNote && (
+            <div className={`mb-4 rounded-lg p-3 text-sm ${syncNote.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>
+              {syncNote.text}
+            </div>
+          )}
+
+          {tab === "overview" && overview && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[
+                  { label: "Leadovi", value: String(overview.leadsTotal) },
+                  { label: "Klijenti", value: String(overview.clientsTotal) },
+                  { label: "Aktivni najmovi", value: String(overview.rentalsActive) },
+                  { label: "Mesečni prihod od aktivnih", value: eur(overview.monthlyActiveEur) },
+                ].map((card) => (
+                  <div key={card.label} className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+                    <div className="mt-1 text-2xl font-bold">{card.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <h3 className="mb-3 text-sm font-bold">Leadovi po statusu</h3>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                  {LEAD_STAGES.map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => {
+                        setStageFilter(s.id);
+                        setCampaignFilter("");
+                        setSearch("");
+                        setTab("leads");
+                      }}
+                      className="rounded-lg border border-slate-200 p-3 text-left hover:bg-slate-50"
+                    >
+                      <Badge tone={s.tone}>{s.label}</Badge>
+                      <div className="mt-2 text-xl font-bold">{overview.stageCounts[s.id]}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <h3 className="mb-3 text-sm font-bold">Najmovi koji ističu u narednih 60 dana</h3>
+                  {overview.expiring.length === 0 ? (
+                    <p className="text-sm text-slate-500">Nema najmova koji uskoro ističu.</p>
+                  ) : (
+                    <ul className="space-y-2 text-sm">
+                      {overview.expiring.map((r) => (
+                        <li key={r.id}>
+                          <button className="w-full text-left hover:underline" onClick={() => setOpen({ kind: "rental", id: r.id })}>
+                            <b>{fmtDate(r.endDate)}</b> · {r.vehicle} · {r.clientName}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <h3 className="mb-3 text-sm font-bold">Poslednje aktivnosti iz lemlist-a</h3>
+                  {overview.recentActivities.length === 0 ? (
+                    <p className="text-sm text-slate-500">
+                      {sync_?.configured ? "Još nema aktivnosti. Pokrenite sinhronizaciju." : "lemlist nije povezan."}
+                    </p>
+                  ) : (
+                    <ul className="space-y-2 text-sm">
+                      {overview.recentActivities.map((a) => (
+                        <li key={a.id}>
+                          <button className="w-full text-left hover:underline" onClick={() => setOpen({ kind: "lead", id: a.leadId })}>
+                            <span className="text-slate-500">{fmtDateTime(a.createdAt)}</span> · <b>{a.leadName}</b> · {activityLabel(a.type)}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+              {sync_?.lastMessage && (
+                <p className="text-xs text-slate-500">
+                  Poslednja sinhronizacija: {sync_.lastMessage}
+                  {sync_.webhookActive && " Promene iz lemlist-a stižu i odmah, bez čekanja."}
+                </p>
+              )}
+            </div>
+          )}
+
+          {tab === "leads" && (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                {searchBox("Pretraga: ime, firma, email")}
+                <select className={controlClass} value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} aria-label="Status">
+                  <option value="">Svi statusi</option>
+                  {LEAD_STAGES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                {campaignNames.length > 0 && (
+                  <select
+                    className={`${controlClass} max-w-56`}
+                    value={campaignFilter}
+                    onChange={(e) => setCampaignFilter(e.target.value)}
+                    aria-label="Kampanja"
+                  >
+                    <option value="">Sve kampanje</option>
+                    {campaignNames.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button className={`${primaryButton} ml-auto`} onClick={() => setOpen({ kind: "lead", id: null })}>
+                  Novi lead
+                </button>
+              </div>
+              {shownLeads.length === 0 ? (
+                <Empty>
+                  {leads.length === 0
+                    ? "Još nema leadova. Pokrenite sinhronizaciju sa lemlist-om ili dodajte lead ručno."
+                    : "Nijedan lead ne odgovara filterima."}
+                </Empty>
+              ) : (
+                <div className={tableWrap}>
+                  <table className="w-full min-w-[760px]">
+                    <thead>
+                      <tr>
+                        <th className={th}>Lead</th>
+                        <th className={th}>Firma</th>
+                        <th className={th}>Status</th>
+                        <th className={th}>Kampanja</th>
+                        <th className={th}>Poslednja aktivnost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownLeads.slice(0, 500).map((l) => {
+                        const stage = LEAD_STAGES.find((s) => s.id === l.stage);
+                        return (
+                          <tr key={l.id} className={rowClass} onClick={() => setOpen({ kind: "lead", id: l.id })}>
+                            <td className={td}>
+                              <div className="font-semibold">{leadName(l)}</div>
+                              <div className="text-xs text-slate-500">{l.email}</div>
+                            </td>
+                            <td className={td}>
+                              {l.companyName}
+                              {l.jobTitle && <div className="text-xs text-slate-500">{l.jobTitle}</div>}
+                            </td>
+                            <td className={td}>
+                              <Badge tone={stage?.tone}>{stage?.label ?? l.stage}</Badge>
+                              {l.syncError && <div className="mt-1 text-xs text-amber-700">nije poslato u lemlist</div>}
+                            </td>
+                            <td className={td}>{l.lemlistCampaignName ?? <span className="text-slate-400">ručno dodat</span>}</td>
+                            <td className={td}>
+                              {l.lastActivityType ? (
+                                <>
+                                  {activityLabel(l.lastActivityType)}
+                                  <div className="text-xs text-slate-500">{fmtDateTime(l.lastActivityAt)}</div>
+                                </>
+                              ) : (
+                                <span className="text-slate-400">{activityLabel(l.lemlistState)}</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  {shownLeads.length > 500 && (
+                    <div className="border-t border-slate-100 p-3 text-center text-xs text-slate-500">
+                      Prikazano prvih 500 od {shownLeads.length}. Suzite pretragu.
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "clients" && (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                {searchBox("Pretraga: naziv, PIB, kontakt")}
+                <button className={`${primaryButton} ml-auto`} onClick={() => setOpen({ kind: "client", id: null })}>
+                  Novi klijent
+                </button>
+              </div>
+              {shownClients.length === 0 ? (
+                <Empty>
+                  {clients.length === 0
+                    ? "Još nema klijenata. Dodajte klijenta ili pretvorite lead u klijenta."
+                    : "Nijedan klijent ne odgovara pretrazi."}
+                </Empty>
+              ) : (
+                <div className={tableWrap}>
+                  <table className="w-full min-w-[720px]">
+                    <thead>
+                      <tr>
+                        <th className={th}>Klijent</th>
+                        <th className={th}>Kontakt</th>
+                        <th className={th}>PIB</th>
+                        <th className={th}>Najmovi</th>
+                        <th className={`${th} text-right`}>Mesečno</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownClients.map((c) => (
+                        <tr key={c.id} className={rowClass} onClick={() => setOpen({ kind: "client", id: c.id })}>
+                          <td className={td}>
+                            <div className="font-semibold">{c.name}</div>
+                            <div className="text-xs text-slate-500">{CLIENT_KINDS.find((k) => k.id === c.kind)?.label}</div>
+                          </td>
+                          <td className={td}>
+                            {c.contactPerson}
+                            <div className="text-xs text-slate-500">{[c.email, c.phone].filter(Boolean).join(" · ")}</div>
+                          </td>
+                          <td className={td}>{c.pib}</td>
+                          <td className={td}>
+                            {c.activeRentals} aktivnih
+                            <div className="text-xs text-slate-500">{c.totalRentals} ukupno</div>
+                          </td>
+                          <td className={`${td} text-right`}>{c.monthlyEur ? eur(c.monthlyEur) : ""}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "rentals" && (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2">
+                {searchBox("Pretraga: vozilo, klijent, tablice")}
+                <select
+                  className={controlClass}
+                  value={rentalStatusFilter}
+                  onChange={(e) => setRentalStatusFilter(e.target.value)}
+                  aria-label="Status najma"
+                >
+                  <option value="">Svi statusi</option>
+                  {RENTAL_STATUSES.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className={`${primaryButton} ml-auto`}
+                  disabled={clients.length === 0}
+                  title={clients.length === 0 ? "Prvo dodajte klijenta" : undefined}
+                  onClick={() => setOpen({ kind: "rental", id: null })}
+                >
+                  Novi najam
+                </button>
+              </div>
+              {shownRentals.length === 0 ? (
+                <Empty>
+                  {rentals.length === 0
+                    ? clients.length === 0
+                      ? "Još nema najmova. Najam se dodaje klijentu, pa prvo dodajte klijenta."
+                      : "Još nema najmova."
+                    : "Nijedan najam ne odgovara filterima."}
+                </Empty>
+              ) : (
+                <div className={tableWrap}>
+                  <table className="w-full min-w-[820px]">
+                    <thead>
+                      <tr>
+                        <th className={th}>Vozilo</th>
+                        <th className={th}>Klijent</th>
+                        <th className={th}>Vrsta</th>
+                        <th className={th}>Period</th>
+                        <th className={`${th} text-right`}>Rata</th>
+                        <th className={th}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownRentals.map((r) => {
+                        const status = RENTAL_STATUSES.find((s) => s.id === r.status);
+                        return (
+                          <tr key={r.id} className={rowClass} onClick={() => setOpen({ kind: "rental", id: r.id })}>
+                            <td className={td}>
+                              <div className="font-semibold">{r.vehicle}</div>
+                              <div className="text-xs text-slate-500">{r.plate}</div>
+                            </td>
+                            <td className={td}>{r.clientName}</td>
+                            <td className={td}>{RENTAL_TYPES.find((t) => t.id === r.rentalType)?.label}</td>
+                            <td className={td}>
+                              {r.startDate ? `${fmtDate(r.startDate)} do ${fmtDate(r.endDate) || "?"}` : ""}
+                              {r.termMonths != null && <div className="text-xs text-slate-500">{r.termMonths} meseci</div>}
+                            </td>
+                            <td className={`${td} text-right`}>{eur(r.monthlyRateEur)}</td>
+                            <td className={td}>
+                              <Badge tone={status?.tone}>{status?.label}</Badge>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {open?.kind === "lead" && (open.id === null || openLead) && (
+        <LeadDrawer
+          key={open.id ?? "new"}
+          lead={openLead}
+          campaigns={overview?.campaigns ?? []}
+          lemlistReady={Boolean(sync_?.configured)}
+          onClose={() => setOpen(null)}
+          onChanged={() => void reload()}
+          onOpenClient={(id) => {
+            setTab("clients");
+            setOpen({ kind: "client", id });
+          }}
+        />
+      )}
+      {open?.kind === "client" && (open.id === null || openClient) && (
+        <ClientDrawer
+          key={open.id ?? "new"}
+          client={openClient}
+          rentals={rentals.filter((r) => r.clientId === open.id)}
+          onClose={() => setOpen(null)}
+          onChanged={() => void reload()}
+          onOpenRental={(r) => setOpen({ kind: "rental", id: r.id })}
+          onNewRental={(clientId) => setOpen({ kind: "rental", id: null, clientId })}
+          onOpenLead={(id) => setOpen({ kind: "lead", id })}
+        />
+      )}
+      {open?.kind === "rental" && (open.id === null || openRental) && (
+        <RentalDrawer
+          key={open.id ?? "new"}
+          rental={openRental}
+          clients={clients}
+          presetClientId={open.clientId}
+          onClose={() => setOpen(null)}
+          onChanged={() => void reload()}
+        />
+      )}
+    </div>
+  );
+}
