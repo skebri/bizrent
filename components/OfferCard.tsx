@@ -46,7 +46,7 @@ export function OfferDocument({ offer, photo }: { offer: Offer; photo: string | 
         </div>
 
         <h1 className="mt-10 text-center text-2xl font-bold">
-          {offer.productTitle} (Offer {offer.offerNumber})
+          {offer.productTitle} (Ponuda br. {offer.offerNumber})
         </h1>
         {offer.clientName && <div className="mt-1 text-center text-sm">Klijent: {offer.clientName}</div>}
 
@@ -149,15 +149,19 @@ export default function OfferCard({
   printable,
   leadId,
   leadName,
+  documentPhoto,
 }: {
   offer: Offer;
   printable: boolean;
   /** When the offer is being made for a lead from the sales panel. */
   leadId?: string;
   leadName?: string;
+  /** Vehicle photo found in an uploaded quote. Used when the car has no listing photo. */
+  documentPhoto?: string | null;
 }) {
   const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo" | "save-error">("idle");
-  const [photo, setPhoto] = useState<string | null>(null);
+  const [chosenPhoto, setPhoto] = useState<string | null>(null);
+  const photo = chosenPhoto ?? (offer.car.imageUrl ? null : (documentPhoto ?? null));
   const photoRef = useRef<HTMLInputElement>(null);
 
   async function choosePhoto(file: File | undefined) {
@@ -187,7 +191,7 @@ export default function OfferCard({
             </div>
             <div className="text-sm text-slate-600">
               {offer.termMonths} meseci · {num(offer.contractedKm)} km ·{" "}
-              {offer.serviceLevel === "full" ? `${offer.servicesCount} servisa` : "standard service"} ·{" "}
+              {offer.serviceLevel === "full" ? `${offer.servicesCount} servisa` : "standardni servis"} ·{" "}
               {offer.packageId === "pro" ? "PRO" : "Essential"} · vrednost vozila{" "}
               {eur(offer.car.priceEur)}
               {offer.car.url && (

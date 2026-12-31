@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LEAD_DIRECTIONS, channelLabel, type FunnelRow, type SalesStats } from "@/lib/sales/types";
+import { LEAD_DIRECTIONS, PERSON_KINDS, channelLabel, type FunnelRow, type SalesStats } from "@/lib/sales/types";
 import { Badge, Empty, ErrorNote, api, controlClass, eur, tableWrap, td, th } from "./ui";
 
 const PERIODS = [
@@ -83,12 +83,13 @@ function Funnel({ title, hint, rows, first }: { title: string; hint: string; row
 /** Where leads come from and how far each source gets them: replies, offers, deals. */
 export default function StatsTab() {
   const [period, setPeriod] = useState("");
+  const [kind, setKind] = useState("");
   const [stats, setStats] = useState<SalesStats | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    api<SalesStats>(`/api/sales/stats${period ? `?days=${period}` : ""}`)
+    api<SalesStats>(`/api/sales/stats?days=${period}&kind=${kind}`)
       .then((r) => {
         if (!live) return;
         setStats(r);
@@ -98,7 +99,7 @@ export default function StatsTab() {
     return () => {
       live = false;
     };
-  }, [period]);
+  }, [period, kind]);
 
   const o = stats?.offers;
   const cards = o
@@ -121,6 +122,14 @@ export default function StatsTab() {
           {PERIODS.map((p) => (
             <option key={p.days} value={p.days}>
               {p.label}
+            </option>
+          ))}
+        </select>
+        <select className={controlClass} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Vrsta lica">
+          <option value="">Fizička i pravna lica</option>
+          {PERSON_KINDS.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.label}
             </option>
           ))}
         </select>

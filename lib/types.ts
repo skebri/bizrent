@@ -44,6 +44,19 @@ export interface CostLine {
   note?: string;
 }
 
+/**
+ * One row of the internal calculation, as the employee can edit it: a price, how many times it occurs,
+ * and whether that is per month, per year or over the whole period.
+ */
+export interface CostItem {
+  /** Stable key for the standard rows (tires, tireHotel, service, brakes, detailing, gps, registration, kasko, ...). */
+  id: string;
+  label: string;
+  unitEur: number;
+  qty: number;
+  per: "month" | "year" | "term";
+}
+
 export interface Offer {
   offerNumber: string;
   createdAt: string;
@@ -63,6 +76,9 @@ export interface Offer {
   summary: { label: string; value: string; suffix?: string }[];
   /** Internal cost build-up. Never part of the client document. */
   costLines: CostLine[];
+  /** The same build-up as editable rows, with the BizRent fee as a percentage on top. Internal as well. */
+  costItems?: CostItem[];
+  feePercent?: number;
   calculatedMonthlyEur: number;
   monthlyRateEur: number;
   rateSuffix: string;

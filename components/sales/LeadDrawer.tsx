@@ -3,11 +3,16 @@
 import { useEffect, useState } from "react";
 import {
   CLIENT_KINDS,
+  DD_CHECKS,
+  DD_STATUSES,
+  PERSON_KINDS,
   LEAD_CHANNELS,
   LEAD_STAGES,
   activityLabel,
   leadName,
   type ClientKind,
+  type DdStatus,
+  type PersonKind,
   type Lead,
   type LeadActivity,
   type LeadStage,
@@ -15,7 +20,11 @@ import {
 } from "@/lib/sales/types";
 import LeadConversation from "./LeadConversation";
 import {
+  DdBadge,
   Drawer,
+  Field,
+  SectionTitle,
+  inputClass,
   ErrorNote,
   NotesField,
   SelectField,
@@ -39,6 +48,11 @@ const blank = {
   stage: "novi" as LeadStage,
   channel: "",
   direction: "",
+  personKind: "pravno" as PersonKind,
+  ddStatus: "nije_uradjen" as DdStatus,
+  ddChecks: [] as string[],
+  ddNote: "",
+  ddReference: "",
 };
 
 export default function LeadDrawer({
@@ -73,23 +87,33 @@ export default function LeadDrawer({
           stage: lead.stage,
           channel: lead.channel ?? "",
           direction: lead.direction ?? "",
+          personKind: lead.personKind,
+          ddStatus: lead.ddStatus,
+          ddChecks: lead.ddChecks,
+          ddNote: lead.ddNote,
+          ddReference: lead.ddReference,
         }
       : blank,
   );
   const [campaignId, setCampaignId] = useState("");
   const [activities, setActivities] = useState<LeadActivity[] | null>(null);
+  const [checkpointReady, setCheckpointReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [converting, setConverting] = useState(false);
   const [clientKind, setClientKind] = useState<ClientKind>("pravno");
   const [clientName, setClientName] = useState("");
-  const set = (key: keyof typeof blank) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const set = (key: Exclude<keyof typeof blank, "ddChecks">) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
 
   useEffect(() => {
     if (!lead) return;
     let live = true;
-    api<{ activities: LeadActivity[] }>(`/api/sales/leads/${lead.id}`)
-      .then((d) => live && setActivities(d.activities))
+    api<{ activities: LeadActivity[]; checkpointReady?: boolean }>(`/api/sales/leads/${lead.id}`)
+      .then((d) => {
+        if (!live) return;
+        setActivities(d.activities);
+        setCheckpointReady(Boolean(d.checkpointReady));
+      })
       .catch(() => live && setActivities([]));
     return () => {
       live = false;
@@ -150,7 +174,13 @@ export default function LeadDrawer({
         <TextField label="Prezime" value={form.lastName} onChange={set("lastName")} />
         <TextField label="Email" type="email" value={form.email} onChange={set("email")} />
         <TextField label="Telefon" value={form.phone} onChange={set("phone")} />
-        <TextField label="Firma" value={form.companyName} onChange={set("companyName")} />
+        <SelectField
+          label="Vrsta lica"
+          value={form.personKind}
+          onChange={(v) => setForm((f) => ({ ...f, personKind: v, ddChecks: [], ddStatus: "nije_uradjen" }))}
+          options={PERSON_KINDS}
+        />
+        <TextField label={form.personKind === "pravno" ? "Firma" : "Firma (ako postoji)"} value={form.companyName} onChange={set("companyName")} />
         <TextField label="Pozicija" value={form.jobTitle} onChange={set("jobTitle")} />
         <TextField label="LinkedIn" value={form.linkedinUrl} onChange={set("linkedinUrl")} wide />
         <SelectField
@@ -176,6 +206,48 @@ export default function LeadDrawer({
         )}
         <NotesField value={form.notes} onChange={set("notes")} />
       </div>
+      <SectionTitle>Due diligence</SectionTitle>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <DdBadge status={form.ddStatus} />
+        {lead?.ddCheckedAt && (
+          <span>
+            {fmtDateTime(lead.ddCheckedAt)}
+            {lead.ddCheckedBy && ` · ${lead.ddCheckedBy}`}
+            {lead.ddSource === "checkpoint" && " · Checkpoint"}
+          </span>
+        )}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label="Status provere" value={form.ddStatus} onChange={(v) => setForm((f) => ({ ...f, ddStatus: v }))} options={DD_STATUSES.map((d) => ({ id: d.id, label: d.short }))} />
+        <TextField label="Broj izveštaja (Checkpoint)" value={form.ddReference} onChange={set("ddReference")} />
+        <div className="sm:col-span-2">
+          <span className="mb-1 block text-xs font-semibold text-slate-600">
+            Šta je provereno ({form.personKind === "pravno" ? "pravno lice" : "fizičko lice"})
+          </span>
+          <div className="space-y-1">
+            {DD_CHECKS[form.personKind].map((check) => (
+              <label key={check.id} className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.ddChecks.includes(check.id)}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, ddChecks: e.target.checked ? [...f.ddChecks, check.id] : f.ddChecks.filter((id) => id !== check.id) }))
+                  }
+                />
+                {check.label}
+              </label>
+            ))}
+          </div>
+        </div>
+        <Field label="Nalaz provere" wide>
+          <textarea className={inputClass} rows={2} value={form.ddNote} onChange={(e) => set("ddNote")(e.target.value)} />
+        </Field>
+      </div>
+      <p className="mt-2 text-xs text-slate-500">
+        {checkpointReady
+          ? "Checkpoint ključ je podešen, ali automatska provera još nije povezana. Rezultat se upisuje ručno."
+          : "Automatska provera kroz Checkpoint još nije povezana. Rezultat se za sada upisuje ručno."}
+      </p>
       {lead?.stageManual && lead.lemlistLeadId && (
         <p className="mt-2 text-xs text-slate-500">
           Status je postavljen ručno, pa ga lemlist više ne menja.{" "}
@@ -200,7 +272,7 @@ export default function LeadDrawer({
             disabled={busy}
             onClick={() => {
               setClientName(form.companyName || [form.firstName, form.lastName].filter(Boolean).join(" "));
-              setClientKind(form.companyName ? "pravno" : "fizicko");
+              setClientKind(form.personKind);
               setConverting(true);
             }}
           >

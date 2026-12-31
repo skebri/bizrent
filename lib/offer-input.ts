@@ -1,5 +1,5 @@
 import { safeSiteUrl } from "./tools";
-import type { Offer } from "./types";
+import type { CostItem, Offer } from "./types";
 
 const str = (v: unknown, max = 300): string => (typeof v === "string" ? v.slice(0, max) : "");
 const numOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -70,8 +70,39 @@ export function clientOffer(input: Offer): Offer {
     monthlyRateEur: Math.min(rate, 1_000_000),
     rateSuffix: str(clean.rateSuffix, 40),
     costLines: [],
+    costItems: undefined,
+    feePercent: undefined,
     calculatedMonthlyEur: rate,
     rateOverridden: false,
     isDraft: false,
+  };
+}
+
+export interface OfferInternal {
+  costItems: CostItem[];
+  feePercent: number;
+  carPriceEur: number;
+}
+
+/** The internal calculation kept beside an offer: bounded rows, never shown to the client. */
+export function offerInternal(input: { costItems?: unknown; feePercent?: unknown; car?: { priceEur?: unknown } } | null | undefined): OfferInternal | null {
+  if (!input || !Array.isArray(input.costItems)) return null;
+  const amount = (v: unknown, max: number) => {
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0;
+  };
+  return {
+    costItems: input.costItems.slice(0, 40).map((raw, i) => {
+      const item = (raw ?? {}) as Record<string, unknown>;
+      return {
+        id: str(item.id, 40) || `row${i}`,
+        label: str(item.label, 120),
+        unitEur: amount(item.unitEur, 5_000_000),
+        qty: amount(item.qty, 10_000),
+        per: item.per === "year" ? "year" : item.per === "term" ? "term" : "month",
+      };
+    }),
+    feePercent: amount(input.feePercent ?? 10, 100),
+    carPriceEur: amount(input.car?.priceEur, 5_000_000),
   };
 }

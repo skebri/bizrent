@@ -46,6 +46,9 @@ export async function POST(req: Request) {
         servicesCount: Math.round(numberOrNull(body.servicesCount, 60) ?? 0),
         downPaymentPercent: numberOrNull(body.downPaymentPercent, 100) ?? undefined,
         buyoutPercent: numberOrNull(body.buyoutPercent, 100) ?? undefined,
+        brakeServicesCount: numberOrNull(body.brakeServicesCount, 30) ?? undefined,
+        detailingCount: numberOrNull(body.detailingCount, 120) ?? undefined,
+        feePercent: numberOrNull(body.feePercent, 100) ?? undefined,
         isDraft: false,
       });
       return {
@@ -62,6 +65,8 @@ export async function POST(req: Request) {
         contractedKm: offer.contractedKm,
         servicesCount: offer.servicesCount,
         costLines: offer.costLines,
+        costItems: offer.costItems,
+        feePercent: offer.feePercent,
       };
     } catch (err) {
       // buildOffer explains in English which option does not exist; the editor shows a Serbian line.

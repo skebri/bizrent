@@ -181,6 +181,39 @@ alter table sales_offers add column if not exists file_type text;
 alter table sales_offers add column if not exists file_data bytea;
 alter table sales_offers add column if not exists file_only boolean not null default false;
 
+-- Natural person or legal entity. Leads with a company name start as legal entities.
+alter table sales_leads add column if not exists person_kind text;
+update sales_leads set person_kind = case when company_name <> '' then 'pravno' else 'fizicko' end where person_kind is null;
+
+-- Due diligence on the lead. Entered by hand until the Checkpoint integration fills it in.
+alter table sales_leads add column if not exists dd_status text not null default 'nije_uradjen';
+alter table sales_leads add column if not exists dd_checks jsonb not null default '{}'::jsonb;
+alter table sales_leads add column if not exists dd_note text not null default '';
+alter table sales_leads add column if not exists dd_reference text not null default '';
+alter table sales_leads add column if not exists dd_source text not null default 'rucno';
+alter table sales_leads add column if not exists dd_checked_at timestamptz;
+alter table sales_leads add column if not exists dd_checked_by text not null default '';
+
+-- Internal cost build-up of an offer. Never part of what the client sees.
+alter table sales_offers add column if not exists internal jsonb;
+
+-- Messages sent or noted outside lemlist: a connected Microsoft mailbox, or the seller's own mail program.
+-- An imported shared inbox will write the lead's replies here too.
+create table if not exists sales_messages (
+  id uuid primary key default gen_random_uuid(),
+  lead_id uuid not null references sales_leads(id) on delete cascade,
+  from_lead boolean not null default false,
+  channel text not null default 'email',
+  via text not null default 'rucno',
+  subject text,
+  body text not null,
+  author text not null default '',
+  external_id text unique,
+  created_at timestamptz not null default now()
+);
+create index if not exists sales_messages_lead_idx on sales_messages (lead_id, created_at);
+alter table sales_leads add column if not exists lemlist_paused boolean not null default false;
+
 create table if not exists sales_state (
   key text primary key,
   value jsonb not null,

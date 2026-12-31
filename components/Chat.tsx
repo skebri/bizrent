@@ -1,5 +1,6 @@
 "use client";
 
+import { photoFromDocument } from "@/lib/doc-photo";
 import { useEffect, useRef, useState } from "react";
 import type { CarListing, ChatEvent, Offer } from "@/lib/types";
 import CarGrid from "./CarGrid";
@@ -89,6 +90,8 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
   const [uploadedBytes, setUploadedBytes] = useState(0);
   const [uploadError, setUploadError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  // The vehicle photo found in an uploaded quote, used when the offer's car has no listing photo.
+  const [docPhoto, setDocPhoto] = useState<string | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [apiMessages, setApiMessages] = useState<unknown[]>([]);
   const [input, setInput] = useState("");
@@ -223,6 +226,7 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
         }
         used += attachment.bytes;
         added.push(attachment);
+        void photoFromDocument(file).then((photo) => photo && setDocPhoto(photo));
       } catch {
         setUploadError(`„${file.name}" nije podržan. Podržani su PDF, Word (.docx), slike i tekst.`);
       }
@@ -236,6 +240,7 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
     setAttachments([]);
     setUploadedBytes(0);
     setUploadError("");
+    setDocPhoto(null);
     setItems([]);
     setApiMessages([]);
     listingsRef.current.clear();
@@ -322,7 +327,7 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
             }
             if (item.kind === "offer") {
               return (
-                <OfferCard key={index} offer={item.offer} printable={index === lastOfferIndex} leadId={lead?.id} leadName={lead?.name} />
+                <OfferCard key={index} offer={item.offer} printable={index === lastOfferIndex} leadId={lead?.id} leadName={lead?.name} documentPhoto={docPhoto} />
               );
             }
             return (

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { LEAD_DIRECTIONS, LOST_REASONS, OFFER_STATUSES, channelLabel, type LeadOffer } from "@/lib/sales/types";
-import { Badge, Empty, ErrorNote, api, controlClass, eur, fmtDate, fmtDateTime, primaryButton, secondaryButton, tableWrap, td, th } from "./ui";
+import { LEAD_DIRECTIONS, LOST_REASONS, OFFER_STATUSES, PERSON_KINDS, channelLabel, type LeadOffer } from "@/lib/sales/types";
+import { Badge, DdBadge, Empty, KindBadge, ErrorNote, api, controlClass, eur, fmtDate, fmtDateTime, primaryButton, secondaryButton, tableWrap, td, th } from "./ui";
 
 /** "Opened" is not a status someone sets: it shows on a sent offer once the client has visited the link. */
 function statusBadge(o: LeadOffer) {
@@ -21,7 +21,7 @@ const FILTERS = [
 ];
 
 export default function OffersTab({
-  offers,
+  offers: all,
   onChanged,
   onOpenLead,
   onOpenRental,
@@ -33,6 +33,7 @@ export default function OffersTab({
 }) {
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
+  const [kind, setKind] = useState("");
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [reason, setReason] = useState<string>(LOST_REASONS[0]);
   const [busy, setBusy] = useState(false);
@@ -65,6 +66,7 @@ export default function OffersTab({
     }
   }
 
+  const offers = kind ? all.filter((o) => o.personKind === kind) : all;
   const count = (test: (o: LeadOffer) => boolean) => offers.filter(test).length;
   const sum = (test: (o: LeadOffer) => boolean) => offers.filter(test).reduce((total, o) => total + (o.monthlyRateEur ?? 0), 0);
   const sent = count((o) => Boolean(o.sentAt));
@@ -101,6 +103,14 @@ export default function OffersTab({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <select className={controlClass} value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Vrsta lica">
+          <option value="">Fizička i pravna lica</option>
+          {PERSON_KINDS.map((k) => (
+            <option key={k.id} value={k.id}>
+              {k.label}
+            </option>
+          ))}
+        </select>
         <select className={controlClass} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Status ponude">
           {FILTERS.map((f) => (
             <option key={f.id} value={f.id}>
@@ -115,7 +125,7 @@ export default function OffersTab({
       <ErrorNote text={error} />
       {shown.length === 0 ? (
         <Empty>
-          {offers.length === 0
+          {all.length === 0
             ? "Još nema ponuda. Otvorite leada i kliknite „Napravi ponudu“, ili napišite ponudu sami dugmetom „Nova ponuda“."
             : "Nijedna ponuda ne odgovara filterima."}
         </Empty>
@@ -157,6 +167,12 @@ export default function OffersTab({
                         <span className="text-slate-400">bez leada</span>
                       )}
                       {o.companyName && o.companyName !== o.leadName && <div className="text-xs text-slate-500">{o.companyName}</div>}
+                      {o.leadId && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <KindBadge kind={o.personKind} />
+                          <DdBadge status={o.ddStatus} />
+                        </div>
+                      )}
                     </td>
                     <td className={td}>
                       {channelLabel(o.channel)}

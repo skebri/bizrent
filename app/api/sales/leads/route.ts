@@ -1,4 +1,6 @@
 import { BadRequest, emailOrNull, jsonBody, salesApi, text } from "@/lib/sales/http";
+import { requireEmployee } from "@/auth";
+import { ddPatch, personKindOf } from "@/lib/sales/due-diligence";
 import { lemlistConfigured } from "@/lib/sales/lemlist";
 import { createLeadRow, listLeads, updateLeadRow } from "@/lib/sales/store";
 import { pushNewLead } from "@/lib/sales/sync";
@@ -14,11 +16,16 @@ export async function POST(req: Request) {
   return salesApi(async () => {
     const body = await jsonBody(req);
     const email = emailOrNull(body.email) ?? null;
+    const companyName = text(body.companyName) ?? "";
+    const personKind = personKindOf(body, companyName);
+    const session = await requireEmployee();
     const data = {
+      ...ddPatch(body, personKind, null, session?.user?.name ?? session?.user?.email ?? ""),
+      personKind,
       email,
       firstName: text(body.firstName) ?? "",
       lastName: text(body.lastName) ?? "",
-      companyName: text(body.companyName) ?? "",
+      companyName,
       jobTitle: text(body.jobTitle) ?? "",
       phone: text(body.phone, 60) ?? "",
       linkedinUrl: text(body.linkedinUrl) ?? "",
