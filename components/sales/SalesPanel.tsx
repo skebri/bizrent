@@ -22,22 +22,45 @@ import {
 } from "@/lib/sales/types";
 import { deadlineText, isTracked, rentalDeadlines, urgency, type Deadline, type DeadlineKind } from "@/lib/sales/deadlines";
 import ClientDrawer from "./ClientDrawer";
+import LeadConversation from "./LeadConversation";
 import LeadDrawer from "./LeadDrawer";
 import OffersTab from "./OffersTab";
 import RentalDrawer from "./RentalDrawer";
 import StatsTab from "./StatsTab";
 import { LEVEL_TEXT, LEVEL_TONE, Badge, DdBadge, KindBadge, Empty, api, eur, fmtDate, fmtDateTime, controlClass, primaryButton, rowClass, secondaryButton, tableWrap, td, th } from "./ui";
 
-type Tab = "overview" | "leads" | "offers" | "stats" | "clients" | "rentals" | "deadlines";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Pregled" },
-  { id: "leads", label: "Leadovi" },
-  { id: "offers", label: "Ponude" },
-  { id: "stats", label: "Statistika" },
-  { id: "clients", label: "Klijenti" },
-  { id: "rentals", label: "Najmovi" },
-  { id: "deadlines", label: "Rokovi" },
+type Tab = "overview" | "leads" | "inbox" | "offers" | "stats" | "clients" | "rentals" | "deadlines";
+/** In the order a seller works: new leads, their conversations, offers, then the rest. `icon` is an SVG path. */
+const TABS: { id: Tab; label: string; icon: string; primary?: boolean }[] = [
+  { id: "leads", label: "Leadovi", primary: true, icon: "M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 10.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5ZM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.2a3.25 3.25 0 0 1 0 6.1" },
+  { id: "inbox", label: "Razgovori", primary: true, icon: "M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12Z" },
+  { id: "offers", label: "Ponude", primary: true, icon: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5ZM14 3v5h5M9 13h6M9 17h4" },
+  { id: "clients", label: "Klijenti", icon: "M4 20V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v14M15 10h3a2 2 0 0 1 2 2v8M3 20h18M8 8h3M8 12h3M8 16h3" },
+  { id: "rentals", label: "Najmovi", icon: "M5 16l1.3-5.2A2 2 0 0 1 8.2 9.3h7.6a2 2 0 0 1 1.9 1.5L19 16M4 16h16v3H4v-3ZM7.5 19v1.5M16.5 19v1.5" },
+  { id: "deadlines", label: "Rokovi", primary: true, icon: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" },
+  { id: "stats", label: "Statistika", icon: "M5 20V11M12 20V4M19 20v-6" },
+  { id: "overview", label: "Pregled", icon: "M4 5h7v7H4V5ZM13 5h7v4h-7V5ZM13 11h7v8h-7v-8ZM4 14h7v5H4v-5Z" },
 ];
+
+function NavIcon({ path }: { path: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={path} />
+    </svg>
+  );
+}
+
+type Segment = "novi" | "odgovorili" | "svi";
+
+/** How long ago, in the few words a list row has room for. */
+function ago(value: string | null): string {
+  if (!value) return "";
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60_000));
+  if (minutes < 60) return `pre ${Math.max(1, minutes)} min`;
+  if (minutes < 60 * 24) return `pre ${Math.round(minutes / 60)} h`;
+  if (minutes < 60 * 24 * 14) return `pre ${Math.round(minutes / 1440)} d`;
+  return fmtDate(value);
+}
 
 const DEADLINE_COLUMNS: { kind: DeadlineKind; label: string }[] = [
   { kind: "servis", label: "Servis" },
@@ -75,7 +98,7 @@ const matches = (query: string, ...values: (string | null | undefined)[]) => {
 };
 
 export default function SalesPanel() {
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("leads");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [offers, setOffers] = useState<LeadOffer[]>([]);
@@ -94,7 +117,10 @@ export default function SalesPanel() {
   const [directionFilter, setDirectionFilter] = useState("");
   const [kindFilter, setKindFilter] = useState("");
   const [ddFilter, setDdFilter] = useState("");
-  const [repliedOnly, setRepliedOnly] = useState(false);
+  const [segment, setSegment] = useState<Segment>("novi");
+  const [showFilters, setShowFilters] = useState(false);
+  const [inboxLeadId, setInboxLeadId] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [rentalStatusFilter, setRentalStatusFilter] = useState("");
 
   const reload = useCallback(async () => {
@@ -168,9 +194,26 @@ export default function SalesPanel() {
       (!directionFilter || l.direction === directionFilter) &&
       (!kindFilter || l.personKind === kindFilter) &&
       (!ddFilter || l.ddStatus === ddFilter) &&
-      (!repliedOnly || l.lastReplyAt) &&
+      (segment === "svi" || (segment === "novi" ? l.stage === "novi" : Boolean(l.lastReplyAt))) &&
       matches(search, l.lastReplyText, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName, l.phone),
   );
+  // New leads show newest first; replies show the latest reply first.
+  const orderedLeads =
+    segment === "novi"
+      ? [...shownLeads].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      : segment === "odgovorili"
+        ? [...shownLeads].sort((a, b) => (b.lastReplyAt ?? "").localeCompare(a.lastReplyAt ?? ""))
+        : shownLeads;
+  const newCount = useMemo(() => leads.filter((l) => l.stage === "novi").length, [leads]);
+  const activeFilters = [stageFilter, campaignFilter, channelFilter, directionFilter, kindFilter, ddFilter].filter(Boolean).length;
+  const conversations = useMemo(
+    () => leads.filter((l) => l.lastReplyAt).sort((a, b) => (b.lastReplyAt ?? "").localeCompare(a.lastReplyAt ?? "")),
+    [leads],
+  );
+  const shownConversations = conversations.filter((l) =>
+    matches(search, l.lastReplyText, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName),
+  );
+  const inboxLead = shownConversations.find((l) => l.id === inboxLeadId) ?? shownConversations[0] ?? null;
   const shownClients = clients.filter((c) => matches(search, c.name, c.contactPerson, c.email, c.pib, c.phone));
   const shownRentals = rentals.filter(
     (r) =>
@@ -220,50 +263,67 @@ export default function SalesPanel() {
     <input className={`${controlClass} w-full max-w-xs`} placeholder={placeholder} value={search} onChange={(e) => setSearch(e.target.value)} />
   );
 
+  const goTo = (id: Tab) => {
+    setTab(id);
+    setSearch("");
+    setMoreOpen(false);
+  };
+  const count = (id: Tab): number | null =>
+    id === "leads"
+      ? newCount || null
+      : id === "inbox"
+        ? conversations.length || null
+        : id === "offers"
+          ? offers.length || null
+          : id === "deadlines"
+            ? dueSoon.length || null
+            : null;
+  const syncBox = sync_?.configured ? (
+    <>
+      <div className="mb-2">
+        {sync_.lastRunAt ? `lemlist: ${fmtDateTime(sync_.lastRunAt)}${sync_.lastOk === false ? " (greška)" : ""}` : "lemlist još nije sinhronizovan"}
+      </div>
+      <button className={`${secondaryButton} w-full`} disabled={syncing} onClick={sync}>
+        {syncing ? "Sinhronizujem…" : "Sinhronizuj"}
+      </button>
+    </>
+  ) : (
+    <span>lemlist nije povezan</span>
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-white px-4">
-        <div className="flex min-w-0 max-w-full gap-1 overflow-x-auto">
+    <div className="flex min-h-0 flex-1">
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-white lg:flex">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3" aria-label="Prodaja">
           {TABS.map((t) => (
             <button
               key={t.id}
-              onClick={() => {
-                setTab(t.id);
-                setSearch("");
-              }}
-              className={`whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold transition-colors ${
-                tab === t.id ? "border-navy text-ink" : "border-transparent text-ink-muted hover:text-ink"
+              onClick={() => goTo(t.id)}
+              aria-current={tab === t.id ? "page" : undefined}
+              className={`flex w-full items-center gap-3 rounded-tile px-3 py-2.5 text-left text-sm font-semibold transition-colors ${
+                tab === t.id ? "bg-navy text-white" : "text-ink-muted hover:bg-surface hover:text-ink"
               }`}
             >
-              {t.label}
-              {t.id === "leads" && ` (${leads.length})`}
-              {t.id === "clients" && ` (${clients.length})`}
-              {t.id === "offers" && ` (${offers.length})`}
-              {t.id === "rentals" && ` (${rentals.length})`}
-              {t.id === "deadlines" && dueSoon.length > 0 && (
-                <span className="ml-1.5 rounded-full bg-danger px-1.5 py-0.5 text-xs text-white">{dueSoon.length}</span>
+              <NavIcon path={t.icon} />
+              <span className="flex-1">{t.label}</span>
+              {count(t.id) != null && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${
+                    t.id === "deadlines" ? "bg-danger text-white" : tab === t.id ? "bg-white/15 text-white" : "bg-chip text-ink"
+                  }`}
+                >
+                  {count(t.id)}
+                </span>
               )}
             </button>
           ))}
-        </div>
-        <div className="flex items-center gap-3 py-2 text-xs text-ink-muted">
-          {sync_?.configured ? (
-            <>
-              <span>
-                {sync_.lastRunAt ? `lemlist: ${fmtDateTime(sync_.lastRunAt)}${sync_.lastOk === false ? " (greška)" : ""}` : "lemlist još nije sinhronizovan"}
-              </span>
-              <button className={secondaryButton} disabled={syncing} onClick={sync}>
-                {syncing ? "Sinhronizujem…" : "Sinhronizuj"}
-              </button>
-            </>
-          ) : (
-            <span>lemlist nije povezan</span>
-          )}
-        </div>
-      </div>
+        </nav>
+        <div className="border-t border-line p-3 text-xs text-ink-muted">{syncBox}</div>
+      </aside>
 
-      <div className="flex-1 overflow-y-auto p-4">
-        <div className="mx-auto max-w-6xl">
+      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex-1 overflow-y-auto p-3 pb-24 sm:p-5 lg:pb-5">
+        <div className="mx-auto max-w-[100rem]">
           {syncNote && (
             <div className={`mb-4 rounded-tile p-3 text-sm ${syncNote.ok ? "bg-mint text-green-ink" : "bg-danger-soft text-danger"}`}>
               {syncNote.text}
@@ -414,7 +474,34 @@ export default function SalesPanel() {
           {tab === "leads" && (
             <>
               <div className="mb-3 flex flex-wrap items-center gap-2">
+                <div className="flex rounded-full border border-line bg-white p-1 text-sm font-semibold" role="tablist" aria-label="Prikaz leadova">
+                  {(
+                    [
+                      { id: "novi", label: "Novi", n: newCount },
+                      { id: "odgovorili", label: "Odgovorili", n: repliedCount },
+                      { id: "svi", label: "Svi", n: leads.length },
+                    ] as const
+                  ).map((x) => (
+                    <button
+                      key={x.id}
+                      role="tab"
+                      aria-selected={segment === x.id}
+                      onClick={() => setSegment(x.id)}
+                      className={`rounded-full px-3.5 py-1.5 transition-colors ${segment === x.id ? "bg-navy text-white" : "text-ink-muted hover:text-ink"}`}
+                    >
+                      {x.label} <span className="tabular-nums opacity-70">{x.n}</span>
+                    </button>
+                  ))}
+                </div>
                 {searchBox("Pretraga: ime, firma, email")}
+                <button className={secondaryButton} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+                  Filteri{activeFilters > 0 && ` (${activeFilters})`}
+                </button>
+                <button className={`${primaryButton} ml-auto`} onClick={() => setOpen({ kind: "lead", id: null })}>
+                  Novi lead
+                </button>
+              </div>
+              <div className={`mb-3 flex-wrap items-center gap-2 ${showFilters ? "flex" : "hidden"}`}>
                 <select className={controlClass} value={kindFilter} onChange={(e) => setKindFilter(e.target.value)} aria-label="Vrsta lica">
                   <option value="">Fizička i pravna lica</option>
                   {PERSON_KINDS.map((k) => (
@@ -476,22 +563,57 @@ export default function SalesPanel() {
                     ))}
                   </select>
                 )}
-                <label className="flex cursor-pointer items-center gap-2 rounded-tile border border-line bg-white px-3 py-2 text-sm">
-                  <input type="checkbox" checked={repliedOnly} onChange={(e) => setRepliedOnly(e.target.checked)} />
-                  Odgovorili ({repliedCount})
-                </label>
-                <button className={`${primaryButton} ml-auto`} onClick={() => setOpen({ kind: "lead", id: null })}>
-                  Novi lead
-                </button>
+                {activeFilters > 0 && (
+                  <button
+                    className="text-sm font-semibold text-link hover:underline"
+                    onClick={() => {
+                      setStageFilter("");
+                      setCampaignFilter("");
+                      setChannelFilter("");
+                      setDirectionFilter("");
+                      setKindFilter("");
+                      setDdFilter("");
+                    }}
+                  >
+                    Poništi filtere
+                  </button>
+                )}
               </div>
               {shownLeads.length === 0 ? (
                 <Empty>
                   {leads.length === 0
                     ? "Još nema leadova. Pokrenite sinhronizaciju sa lemlist-om ili dodajte lead ručno."
-                    : "Nijedan lead ne odgovara filterima."}
+                    : segment === "novi" && !search && activeFilters === 0
+                      ? "Nema novih leadova. Svi su već obrađeni."
+                      : "Nijedan lead ne odgovara filterima."}
                 </Empty>
               ) : (
-                <div className={tableWrap}>
+                <>
+                <ul className="space-y-2 md:hidden">
+                  {orderedLeads.slice(0, 200).map((l) => {
+                    const stage = LEAD_STAGES.find((x) => x.id === l.stage);
+                    return (
+                      <li key={l.id}>
+                        <button className="w-full rounded-box border border-card-line bg-white p-3.5 text-left active:bg-surface" onClick={() => setOpen({ kind: "lead", id: l.id })}>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold">{leadName(l)}</div>
+                              <div className="truncate text-sm text-ink-muted">{l.companyName || l.email}</div>
+                            </div>
+                            <span className="shrink-0 text-xs text-ink-muted">{ago(l.lastReplyAt ?? l.lastActivityAt ?? l.createdAt)}</span>
+                          </div>
+                          {l.lastReplyText && <div className="mt-2 line-clamp-2 rounded-tile bg-warn-soft px-2.5 py-1.5 text-sm">{l.lastReplyText.slice(0, 200)}</div>}
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            <Badge tone={stage?.tone}>{stage?.label ?? l.stage}</Badge>
+                            <KindBadge kind={l.personKind} />
+                            <DdBadge status={l.ddStatus} />
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className={`${tableWrap} hidden md:block`}>
                   <table className="w-full min-w-[900px]">
                     <thead>
                       <tr>
@@ -504,7 +626,7 @@ export default function SalesPanel() {
                       </tr>
                     </thead>
                     <tbody>
-                      {shownLeads.slice(0, 500).map((l) => {
+                      {orderedLeads.slice(0, 500).map((l) => {
                         const stage = LEAD_STAGES.find((s) => s.id === l.stage);
                         const direction = LEAD_DIRECTIONS.find((d) => d.id === l.direction);
                         return (
@@ -563,8 +685,67 @@ export default function SalesPanel() {
                     </div>
                   )}
                 </div>
+                </>
               )}
             </>
+          )}
+
+          {tab === "inbox" && (
+            <div className="grid gap-4 lg:grid-cols-[minmax(18rem,24rem)_1fr]">
+              <div>
+                <div className="mb-3">{searchBox("Pretraga razgovora")}</div>
+                {shownConversations.length === 0 ? (
+                  <Empty>{conversations.length === 0 ? "Još niko nije odgovorio. Odgovori leadova se pojavljuju ovde." : "Nijedan razgovor ne odgovara pretrazi."}</Empty>
+                ) : (
+                  <ul className="overflow-hidden rounded-card border border-card-line bg-white lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto">
+                    {shownConversations.slice(0, 300).map((l) => {
+                      const selected = inboxLead?.id === l.id;
+                      const waiting = !l.lastActivityAt || (l.lastReplyAt ?? "") >= l.lastActivityAt;
+                      return (
+                        <li key={l.id} className="border-t border-line/70 first:border-t-0">
+                          <button
+                            className={`block w-full px-4 py-3 text-left transition-colors ${selected ? "lg:bg-mint" : "hover:bg-surface"}`}
+                            onClick={() => {
+                              setInboxLeadId(l.id);
+                              // On a phone the conversation opens over the list; on a wide screen it sits beside it.
+                              if (!window.matchMedia("(min-width: 1024px)").matches) setOpen({ kind: "lead", id: l.id });
+                            }}
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="truncate font-semibold">
+                                {waiting && <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-green align-middle" title="Čeka vaš odgovor" />}
+                                {leadName(l)}
+                              </span>
+                              <span className="shrink-0 text-xs text-ink-muted">{ago(l.lastReplyAt)}</span>
+                            </div>
+                            {l.companyName && <div className="truncate text-xs text-ink-muted">{l.companyName}</div>}
+                            <div className="mt-1 line-clamp-2 text-sm text-ink-muted">{l.lastReplyText?.slice(0, 180)}</div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+              <div className="hidden min-w-0 lg:block">
+                {inboxLead ? (
+                  <div className="rounded-card border border-card-line bg-white p-5">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h2 className="truncate text-lg font-semibold">{leadName(inboxLead)}</h2>
+                        <div className="truncate text-sm text-ink-muted">{[inboxLead.companyName, inboxLead.email, inboxLead.phone].filter(Boolean).join(" · ")}</div>
+                      </div>
+                      <button className={secondaryButton} onClick={() => setOpen({ kind: "lead", id: inboxLead.id })}>
+                        Otvori lead
+                      </button>
+                    </div>
+                    <LeadConversation key={inboxLead.id} lead={inboxLead} onChanged={() => void reload()} />
+                  </div>
+                ) : (
+                  <Empty>Izaberite razgovor sa leve strane.</Empty>
+                )}
+              </div>
+            </div>
           )}
 
           {tab === "clients" && (
@@ -783,6 +964,53 @@ export default function SalesPanel() {
           )}
         </div>
       </div>
+      </div>
+
+      <nav className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Prodaja">
+        {TABS.filter((t) => t.primary).map((t) => (
+          <button
+            key={t.id}
+            onClick={() => goTo(t.id)}
+            aria-current={tab === t.id ? "page" : undefined}
+            className={`relative flex flex-1 flex-col items-center gap-1 py-2.5 text-[0.7rem] font-semibold ${tab === t.id ? "text-navy" : "text-ink-muted"}`}
+          >
+            <NavIcon path={t.icon} />
+            {t.label}
+            {count(t.id) != null && (
+              <span className={`absolute right-[calc(50%-1.6rem)] top-1 rounded-full px-1.5 text-[0.65rem] tabular-nums text-white ${t.id === "deadlines" ? "bg-danger" : "bg-navy"}`}>
+                {count(t.id)! > 99 ? "99+" : count(t.id)}
+              </span>
+            )}
+          </button>
+        ))}
+        <button
+          onClick={() => setMoreOpen((v) => !v)}
+          aria-expanded={moreOpen}
+          className={`flex flex-1 flex-col items-center gap-1 py-2.5 text-[0.7rem] font-semibold ${TABS.some((t) => !t.primary && t.id === tab) ? "text-navy" : "text-ink-muted"}`}
+        >
+          <NavIcon path="M5 12h.01M12 12h.01M19 12h.01" />
+          Više
+        </button>
+      </nav>
+      {moreOpen && (
+        <div className="fixed inset-0 z-10 bg-panel/40 lg:hidden" onClick={() => setMoreOpen(false)}>
+          <div className="absolute inset-x-0 bottom-0 rounded-t-card bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+5rem)]" onClick={(e) => e.stopPropagation()}>
+            <div className="grid grid-cols-2 gap-2">
+              {TABS.filter((t) => !t.primary).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => goTo(t.id)}
+                  className={`flex items-center gap-3 rounded-tile border px-3 py-3 text-sm font-semibold ${tab === t.id ? "border-navy bg-navy text-white" : "border-line text-ink"}`}
+                >
+                  <NavIcon path={t.icon} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-4 text-xs text-ink-muted">{syncBox}</div>
+          </div>
+        </div>
+      )}
 
       {open?.kind === "lead" && (open.id === null || openLead) && (
         <LeadDrawer
