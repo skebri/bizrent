@@ -49,6 +49,12 @@ body {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+  .offer-page-flow {
+    height: auto !important;
+    min-height: 296mm;
+    overflow: visible !important;
+    break-inside: auto;
+  }
   .offer-page-break {
     break-before: page;
   }

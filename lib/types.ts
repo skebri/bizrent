@@ -1,3 +1,5 @@
+import type { PackageId, RentalType, ServiceLevel } from "./catalog";
+
 export interface CarListing {
   id: string;
   title: string;
@@ -16,10 +18,6 @@ export interface CarListing {
   city: string | null;
   url: string;
   imageUrl: string | null;
-}
-
-export interface CarDetails extends CarListing {
-  description: string | null;
   equipment: string[];
 }
 
@@ -37,6 +35,7 @@ export interface OfferCar {
   priceEur: number;
   url: string | null;
   imageUrl: string | null;
+  equipment: string[];
 }
 
 export interface CostLine {
@@ -50,20 +49,24 @@ export interface Offer {
   createdAt: string;
   preparedBy: string;
   clientName: string;
+  rentalType: RentalType;
+  productTitle: string;
+  serviceLevel: ServiceLevel;
+  packageId: PackageId;
+  packageName: string;
+  packageItems: { title: string; text: string }[];
   car: OfferCar;
   termMonths: number;
   contractedKm: number;
-  packageId: string;
-  packageName: string;
-  packageItems: { title: string; text: string }[];
   servicesCount: number;
-  /** Internal cost build-up. Never printed on the client offer. */
+  /** The "Ponuda" block of the document, in order. `value` is printed bold. */
+  summary: { label: string; value: string; suffix?: string }[];
+  /** Internal cost build-up. Never part of the client document. */
   costLines: CostLine[];
   calculatedMonthlyEur: number;
-  /** Monthly rate on the offer, net of PDV. Equals the calculated rate unless overridden. */
   monthlyRateEur: number;
+  rateSuffix: string;
   rateOverridden: boolean;
-  depositEur: number;
   serviceIntervalKm: number;
   isDraft: boolean;
 }

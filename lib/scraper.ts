@@ -1,4 +1,4 @@
-import type { CarDetails, CarListing } from "./types";
+import type { CarListing } from "./types";
 
 const SITE = "https://www.polovniautomobili.com";
 const USER_AGENT =
@@ -112,6 +112,7 @@ function toListing(r: Record<string, unknown>): CarListing {
     city: toStr(r.city),
     url: listingUrl(id, title),
     imageUrl: toStr(r.imageMain),
+    equipment: [],
   };
 }
 
@@ -203,6 +204,10 @@ function fromApifyItem(r: Record<string, unknown>): CarListing | null {
     city: toStr(r.city),
     url,
     imageUrl: toStr(images[0]) ?? toStr(r.image),
+    equipment: [...(Array.isArray(r.safety) ? r.safety : []), ...(Array.isArray(r.equipment) ? r.equipment : [])]
+      .map((e) => String(e).trim())
+      .filter(Boolean)
+      .slice(0, 120),
   };
 }
 
@@ -294,37 +299,4 @@ export function listingIdFromUrl(url: string): string | null {
   } catch {
     return null;
   }
-}
-
-export async function fetchCarDetails(url: string): Promise<CarDetails> {
-  const id = listingIdFromUrl(url);
-  if (!id) throw new Error("Not a polovniautomobili.com listing URL");
-  const props = await fetchPageProps(`${SITE}/auto-oglasi/${id}/oglas`);
-  const p = props.productData as Record<string, unknown> | undefined;
-  if (!p) throw new Error("Listing not found. It may have been sold or removed.");
-  const images = Array.isArray(p.images) ? (p.images as { fileName?: string }[]) : [];
-  const brand = toStr(p.brand) ?? "";
-  const model = [toStr(p.model), toStr(p.mark)].filter(Boolean).join(" ");
-  const title = toStr(p.title) ?? `${brand} ${model}`;
-  return {
-    id,
-    title,
-    brand,
-    model,
-    priceEur: p.priceCurrency === "€" ? toInt(p.price) : null,
-    year: toInt(p.year),
-    mileageKm: toInt(p.mileage),
-    fuel: toStr(p.fuel),
-    gearbox: toStr(p.gearBox),
-    bodyType: toStr(p.chassis),
-    engineCcm: toInt(p.engineVolume),
-    powerKw: toInt(p.power),
-    city: toStr((p.owner as { city?: unknown } | undefined)?.city),
-    color: toStr(p.color),
-    seats: toInt(p.seats),
-    description: toStr(p.description)?.slice(0, 1500) ?? null,
-    equipment: Array.isArray(p.equipment) ? (p.equipment as unknown[]).map(String).slice(0, 80) : [],
-    url: listingUrl(id, title),
-    imageUrl: toStr(images[0]?.fileName),
-  };
 }

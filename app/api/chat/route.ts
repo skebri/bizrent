@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { requireEmployee } from "@/auth";
 import { runTool, systemPrompt, TOOLS } from "@/lib/tools";
-import type { ChatEvent } from "@/lib/types";
+import type { CarListing, ChatEvent } from "@/lib/types";
 
 export const maxDuration = 300;
 
@@ -15,10 +15,17 @@ export async function POST(req: Request) {
   if (!session) return new Response("Unauthorized", { status: 401 });
 
   let messages: Msg[];
+  const listings = new Map<string, CarListing>();
   try {
     const body = await req.json();
     if (!Array.isArray(body?.messages) || body.messages.length === 0) throw new Error("no messages");
     messages = body.messages as Msg[];
+    // The browser keeps the listings it has been shown and sends them back, because the server holds no state.
+    if (Array.isArray(body.listings)) {
+      for (const car of (body.listings as CarListing[]).slice(0, 200)) {
+        if (car && typeof car.id === "string") listings.set(car.id, car);
+      }
+    }
   } catch {
     return new Response("Bad request", { status: 400 });
   }
@@ -67,7 +74,7 @@ export async function POST(req: Request) {
           const results = await Promise.all(
             calls.map(async (call): Promise<Anthropic.Beta.Messages.BetaToolResultBlockParam> => {
               try {
-                const content = await runTool(call.name, call.input, { preparedBy: employee, emit });
+                const content = await runTool(call.name, call.input, { preparedBy: employee, emit, listings });
                 return { type: "tool_result", tool_use_id: call.id, content };
               } catch (err) {
                 const message = err instanceof Error ? err.message : String(err);

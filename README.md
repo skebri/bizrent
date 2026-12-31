@@ -3,8 +3,8 @@
 Chat app for BizRent staff. An employee describes the car a client wants, the
 assistant finds live listings on polovniautomobili.com, collects the rental
 period, contracted kilometres, service package and number of services, and
-produces the client offer in BizRent's "Car Subscription" layout (print or save
-as PDF from the browser).
+produces the client offer in BizRent's layout as an editable Word document with
+the listing photo (print / PDF from the browser also works).
 
 ## How it works
 
@@ -12,8 +12,9 @@ as PDF from the browser).
 - `lib/tools.ts`: the three tools the assistant can call and its instructions.
 - `lib/scraper.ts`: car search. Uses the Apify actor when `APIFY_TOKEN` is set;
   otherwise reads the site directly, which the site blocks from most servers.
-- `lib/pricing.ts`: **every business number and the package text**. The cost
-  rates are placeholders until the real formula is confirmed.
+- `lib/catalog.ts`: rental types, their options and the package texts, taken from bizrent.rs.
+- `lib/pricing.ts`: **the cost rates**. They are placeholders until the real formula is confirmed.
+- `lib/docx.ts` and `app/api/offer-docx`: the Word document.
 - `auth.ts`: Microsoft sign-in, limited to the domains in `ALLOWED_EMAIL_DOMAINS`.
 - `components/OfferCard.tsx`: the offer document.
 

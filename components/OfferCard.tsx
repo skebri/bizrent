@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { Offer } from "@/lib/types";
 
 const eur = (n: number) => n.toLocaleString("sr-RS", { maximumFractionDigits: 2 }) + " €";
@@ -44,7 +45,9 @@ function OfferDocument({ offer }: { offer: Offer }) {
           <div className="pt-2 text-2xl font-bold uppercase tracking-widest">{car.brand}</div>
         </div>
 
-        <h1 className="mt-10 text-center text-2xl font-bold">Car Subscription (Offer {offer.offerNumber})</h1>
+        <h1 className="mt-10 text-center text-2xl font-bold">
+          {offer.productTitle} (Offer {offer.offerNumber})
+        </h1>
         {offer.clientName && <div className="mt-1 text-center text-sm">Klijent: {offer.clientName}</div>}
 
         <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-0.5 text-[17px]">
@@ -57,7 +60,7 @@ function OfferDocument({ offer }: { offer: Offer }) {
           <Spec label="Godina proizvodnje" value={car.year} />
           <Spec label="Boja" value={car.color} />
           <Spec label="Broj sedišta" value={car.seats} />
-          <Spec label="Kilometraža" value={car.mileageKm != null ? `${num(car.mileageKm)}km` : null} />
+          <Spec label="Pređena km" value={car.mileageKm != null ? `${num(car.mileageKm)}km` : null} />
         </div>
 
         <div className="my-8 flex h-[90mm] items-center justify-center">
@@ -67,6 +70,8 @@ function OfferDocument({ offer }: { offer: Offer }) {
           )}
         </div>
 
+        {offer.serviceLevel === "full" && (
+          <>
         <h2 className="text-lg font-bold text-[#4a86c8]">Održavanje i servis:</h2>
         <p className="text-justify font-bold">
           Servisni interval je na svakih {num(offer.serviceIntervalKm)}km ili najkasnije godinu dana, u zavisnosti od
@@ -74,24 +79,19 @@ function OfferDocument({ offer }: { offer: Offer }) {
           uputstvu za korišćenje vozila koje se daje uz svaki auto ili kontaktirati{" "}
           <i className="text-[#4a86c8]">Mobility Manager-a</i>.
         </p>
+          </>
+        )}
       </section>
 
       <section className={page + " offer-page-break"}>
         {band}
         <h2 className="text-lg font-bold text-[#4a86c8]">Ponuda:</h2>
         <ul className="ml-6 mt-1 space-y-0.5 text-[17px]">
-          <li>
-            ➢ Period najma: <b>{offer.termMonths} meseci</b>
-          </li>
-          <li>
-            ➢ Ugovorena kilometraža: <b>{num(offer.contractedKm)}km</b>
-          </li>
-          <li>
-            ➢ Mesečna rata {offer.termMonths}mes: <b>{num(offer.monthlyRateEur)}€</b> + PDV
-          </li>
-          <li>
-            ➢ Garantni depozit: <b>{num(offer.depositEur)}€</b> + PDV
-          </li>
+          {offer.summary.map((line) => (
+            <li key={line.label}>
+              ➢ {line.label}: <b>{line.value}</b> {line.suffix}
+            </li>
+          ))}
         </ul>
 
         <h3 className="mt-8 text-center text-lg font-bold text-[#4a86c8]">{offer.packageName}</h3>
@@ -107,25 +107,63 @@ function OfferDocument({ offer }: { offer: Offer }) {
           ))}
         </ul>
       </section>
+
+      {car.equipment.length > 0 && (
+        <section className={page + " offer-page-break offer-page-flow"}>
+          {band}
+          <h3 className="text-center text-lg font-bold text-[#4a86c8]">OPREMA</h3>
+          <ul className="mt-4 columns-2 gap-8 text-[13px]">
+            {car.equipment.map((e, i) => (
+              <li key={i} className="flex gap-2">
+                <span>•</span>
+                <span>{e}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
 
+async function downloadDocx(offer: Offer): Promise<"ok" | "no-photo"> {
+  const res = await fetch("/api/offer-docx", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(offer),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `Ponuda ${offer.offerNumber} - ${offer.car.brand} ${offer.car.model}.docx`.replace(/[\\/:*?"<>|]/g, "");
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  return res.headers.get("X-Offer-Photo") === "missing" && offer.car.imageUrl ? "no-photo" : "ok";
+}
+
 export default function OfferCard({ offer, printable }: { offer: Offer; printable: boolean }) {
+  const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo">("idle");
+  const rate = `${num(offer.monthlyRateEur)} € ${offer.rateSuffix}`;
+  const extra = offer.summary.filter((l) => !["Period najma", "Ugovorena kilometraža", "Mesečna rata"].includes(l.label));
   return (
     <div className={"rounded-2xl border border-slate-200 bg-white shadow-sm " + (printable ? "print-flow" : "no-print")}>
       <div className="no-print border-b border-slate-200 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              {offer.isDraft ? "Nacrt ponude" : "Ponuda"} {offer.offerNumber}
+              {offer.isDraft ? "Nacrt ponude" : "Ponuda"} {offer.offerNumber} · {offer.productTitle}
               {offer.clientName ? ` · ${offer.clientName}` : ""}
             </div>
             <div className="mt-1 text-lg font-bold">
               {offer.car.brand} {offer.car.model}
             </div>
             <div className="text-sm text-slate-600">
-              {offer.termMonths} meseci · {num(offer.contractedKm)} km · {offer.servicesCount} servisa · vrednost vozila{" "}
+              {offer.termMonths} meseci · {num(offer.contractedKm)} km ·{" "}
+              {offer.serviceLevel === "full" ? `${offer.servicesCount} servisa` : "standard service"} ·{" "}
+              {offer.packageId === "pro" ? "PRO" : "Essential"} · vrednost vozila{" "}
               {eur(offer.car.priceEur)}
               {offer.car.url && (
                 <>
@@ -139,8 +177,12 @@ export default function OfferCard({ offer, printable }: { offer: Offer; printabl
           </div>
           <div className="rounded-xl bg-slate-900 px-4 py-3 text-right text-white">
             <div className="text-[10px] uppercase tracking-wide text-slate-300">Mesečna rata</div>
-            <div className="text-2xl font-bold tabular-nums">{num(offer.monthlyRateEur)} € + PDV</div>
-            <div className="text-xs text-slate-300">Depozit {num(offer.depositEur)} € + PDV</div>
+            <div className="text-2xl font-bold tabular-nums">{rate}</div>
+            {extra.map((l) => (
+              <div key={l.label} className="text-xs text-slate-300">
+                {l.label}: {l.value} {l.suffix}
+              </div>
+            ))}
           </div>
         </div>
 
@@ -176,12 +218,30 @@ export default function OfferCard({ offer, printable }: { offer: Offer; printabl
       </div>
 
       {printable && (
-        <div className="no-print flex justify-end border-t border-slate-200 p-4">
+        <div className="no-print flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 p-4">
+          {state === "error" && <span className="text-sm text-red-700">Preuzimanje nije uspelo. Pokušajte ponovo.</span>}
+          {state === "no-photo" && (
+            <span className="text-sm text-amber-700">Fotografija nije mogla da se preuzme; ubacite je ručno u dokument.</span>
+          )}
           <button
             onClick={() => window.print()}
-            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
-            Štampaj / sačuvaj PDF
+            Štampaj / PDF
+          </button>
+          <button
+            disabled={state === "busy"}
+            onClick={async () => {
+              setState("busy");
+              try {
+                setState((await downloadDocx(offer)) === "no-photo" ? "no-photo" : "idle");
+              } catch {
+                setState("error");
+              }
+            }}
+            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-blue-300"
+          >
+            {state === "busy" ? "Pripremam…" : "Preuzmi Word dokument"}
           </button>
         </div>
       )}

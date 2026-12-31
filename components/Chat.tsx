@@ -13,9 +13,9 @@ type Item =
   | { kind: "error"; text: string };
 
 const EXAMPLES = [
-  "Škoda Octavia dizel, automatik, od 2020, do 20.000 €, na 12 meseci i 30.000 km",
+  "Car Subscription: Škoda Octavia dizel, automatik, od 2020, do 20.000 €, 12 meseci, 3.000 km mesečno, Essential",
   "Treba mi SUV do 25.000 € sa manje od 100.000 km",
-  "VW Passat karavan 2019 ili noviji za klijenta na 48 meseci",
+  "Lease to Own: VW Passat karavan 2019 ili noviji, 48 meseci, učešće 20%",
 ];
 
 export default function Chat() {
@@ -24,6 +24,7 @@ export default function Chat() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const listingsRef = useRef<Map<string, CarListing>>(new Map());
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function Chat() {
           setStatus(event.text);
           break;
         case "cars":
+          for (const car of event.cars) listingsRef.current.set(car.id, car);
           setItems((prev) => [...prev, { kind: "cars", cars: event.cars, searchUrl: event.searchUrl, totalFound: event.totalFound }]);
           setStatus("Razmišljam…");
           break;
@@ -81,7 +83,7 @@ export default function Chat() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: outgoing }),
+        body: JSON.stringify({ messages: outgoing, listings: [...listingsRef.current.values()] }),
       });
       if (res.status === 401) {
         window.location.assign("/login");
@@ -113,7 +115,7 @@ export default function Chat() {
       `Biram ovo vozilo: ${car.title}` +
         (car.priceEur != null ? `, ${car.priceEur} €` : "") +
         (car.year ? `, ${car.year}. godište` : "") +
-        ` (${car.url})`,
+        ` (oglas ${car.id})`,
     );
   }
 
@@ -121,6 +123,7 @@ export default function Chat() {
     if (busy) return;
     setItems([]);
     setApiMessages([]);
+    listingsRef.current.clear();
   }
 
   return (
@@ -132,7 +135,7 @@ export default function Chat() {
               <h2 className="text-lg font-bold">Nova ponuda</h2>
               <p className="mt-1 text-sm text-slate-600">
                 Opišite koje vozilo klijent traži. Pronaći ću dostupne oglase, a zatim zajedno biramo period,
-                paket i broj servisa.
+                tip najma, period, paket i broj servisa.
               </p>
               <div className="mt-4 flex flex-col gap-2">
                 {EXAMPLES.map((example) => (
