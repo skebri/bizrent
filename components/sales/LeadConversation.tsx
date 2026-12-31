@@ -87,20 +87,20 @@ export default function LeadConversation({
   const canSend = Boolean(lead.lemlistLeadId);
 
   return (
-    <div className="mb-5 rounded-xl border border-slate-200 p-4">
+    <div className="mb-5 rounded-box border border-line p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-bold">{showAll ? "Prepiska" : "Poruka leada"}</h3>
         {(messages?.length ?? 0) > shown.length || showAll ? (
-          <button className="text-xs font-semibold text-blue-700 hover:underline" onClick={() => setShowAll((v) => !v)}>
+          <button className="text-xs font-semibold text-link hover:underline" onClick={() => setShowAll((v) => !v)}>
             {showAll ? "Samo poslednja poruka" : `Cela prepiska (${messages?.length})`}
           </button>
         ) : null}
       </div>
 
       {messages === null ? (
-        <p className="mt-2 text-sm text-slate-500">Učitavam poruke iz lemlist-a…</p>
+        <p className="mt-2 text-sm text-ink-muted">Učitavam poruke iz lemlist-a…</p>
       ) : shown.length === 0 ? (
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-2 text-sm text-ink-muted">
           {note ?? (messages.length > 0 ? "Lead još nije odgovorio." : "Sa ovim leadom još nema poruka.")}
         </p>
       ) : (
@@ -108,10 +108,10 @@ export default function LeadConversation({
           {shown.map((m) => (
             <li
               key={m.id}
-              className={`rounded-lg p-3 text-sm ${m.fromLead ? "bg-amber-50" : "ml-6 bg-slate-50"}`}
+              className={`rounded-tile p-3 text-sm ${m.fromLead ? "bg-warn-soft" : "ml-6 bg-surface"}`}
             >
-              <div className="mb-1 text-xs text-slate-500">
-                <b className="text-slate-700">{m.fromLead ? leadName(lead) : (m.sender ?? "BizRent")}</b> · {fmtDateTime(m.createdAt)}
+              <div className="mb-1 text-xs text-ink-muted">
+                <b className="text-ink">{m.fromLead ? leadName(lead) : (m.sender ?? "BizRent")}</b> · {fmtDateTime(m.createdAt)}
                 {m.channel === "linkedin" && " · LinkedIn"}
                 {m.subject && ` · ${m.subject}`}
               </div>
@@ -123,26 +123,26 @@ export default function LeadConversation({
 
       {offers.length > 0 && (
         <div className="mt-4">
-          <div className="mb-1 text-xs font-semibold text-slate-600">Ponude za ovog leada</div>
+          <div className="mb-1 text-xs font-semibold text-ink-muted">Ponude za ovog leada</div>
           <ul className="space-y-1.5">
             {offers.map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 rounded-tile border border-line px-3 py-2 text-sm">
                 <span>
                   <b>{o.title}</b>
                   {o.monthlyRateEur != null && ` · ${eur(o.monthlyRateEur)} ${o.rateSuffix}`}
-                  <span className="block text-xs text-slate-500">
+                  <span className="block text-xs text-ink-muted">
                     Ponuda {o.offerNumber} · {o.sentAt ? `poslata ${fmtDateTime(o.sentAt)}` : `napravljena ${fmtDateTime(o.createdAt)}, nije poslata`}
                   </span>
                 </span>
                 <span className="flex items-center gap-3 text-xs font-semibold">
-                  <a className="text-blue-700 hover:underline" href={`/o/${o.token}`} target="_blank" rel="noopener noreferrer">
+                  <a className="text-link hover:underline" href={`/o/${o.token}`} target="_blank" rel="noopener noreferrer">
                     Otvori
                   </a>
-                  <a className="text-blue-700 hover:underline" href={`/sales/offers/${o.id}`}>
+                  <a className="text-link hover:underline" href={`/sales/offers/${o.id}`}>
                     Izmeni
                   </a>
                   {canSend && (
-                    <button className="text-blue-700 hover:underline" onClick={() => setDraft({ offerId: o.id, text: offerEmail(lead, o) })}>
+                    <button className="text-link hover:underline" onClick={() => setDraft({ offerId: o.id, text: offerEmail(lead, o) })}>
                       {o.sentAt ? "Pošalji ponovo" : "Pošalji"}
                     </button>
                   )}
@@ -155,7 +155,7 @@ export default function LeadConversation({
 
       {draft ? (
         <div className="mt-4">
-          <div className="mb-1 text-xs font-semibold text-slate-600">
+          <div className="mb-1 text-xs font-semibold text-ink-muted">
             Mejl za {lead.email ?? leadName(lead)}
             {draft.offerId ? " sa linkom ka ponudi" : ""}. Šalje se preko lemlist-a, kao odgovor u postojećoj prepisci.
           </div>
@@ -199,7 +199,7 @@ export default function LeadConversation({
               Odgovori
             </button>
           )}
-          {sent && <span className="text-sm font-semibold text-green-700">Mejl je poslat.</span>}
+          {sent && <span className="text-sm font-semibold text-green-ink">Mejl je poslat.</span>}
           <ErrorNote text={error} />
         </div>
       )}

@@ -88,8 +88,8 @@ export default function OffersTab({
     <>
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
         {cards.map((card) => (
-          <div key={card.label} className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-xs font-semibold text-slate-500">{card.label}</div>
+          <div key={card.label} className="rounded-box border border-line bg-white p-4">
+            <div className="text-xs font-semibold text-ink-muted">{card.label}</div>
             <div className="mt-1 text-xl font-bold">{card.value}</div>
           </div>
         ))}
@@ -136,12 +136,12 @@ export default function OffersTab({
               {shown.map((o) => {
                 const direction = LEAD_DIRECTIONS.find((d) => d.id === o.direction);
                 return (
-                  <tr key={o.id} className="border-t border-slate-100">
+                  <tr key={o.id} className="border-t border-line/70">
                     <td className={td}>
                       <a className="font-semibold hover:underline" href={`/o/${o.token}`} target="_blank" rel="noopener noreferrer">
                         {o.title}
                       </a>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-ink-muted">
                         {o.offerNumber} · {fmtDate(o.createdAt)}
                         {o.createdBy && ` · ${o.createdBy}`}
                         {o.origin === "rucno" && " · ručno"}
@@ -154,21 +154,21 @@ export default function OffersTab({
                           {o.leadName || "Lead"}
                         </button>
                       ) : (
-                        <span className="text-slate-400">bez leada</span>
+                        <span className="text-ink-muted">bez leada</span>
                       )}
-                      {o.companyName && o.companyName !== o.leadName && <div className="text-xs text-slate-500">{o.companyName}</div>}
+                      {o.companyName && o.companyName !== o.leadName && <div className="text-xs text-ink-muted">{o.companyName}</div>}
                     </td>
                     <td className={td}>
                       {channelLabel(o.channel)}
-                      {direction && <div className="text-xs text-slate-500">{direction.label}</div>}
+                      {direction && <div className="text-xs text-ink-muted">{direction.label}</div>}
                     </td>
                     <td className={`${td} text-right`}>
                       {eur(o.monthlyRateEur)}
-                      <div className="text-xs text-slate-500">{o.rateSuffix}</div>
+                      <div className="text-xs text-ink-muted">{o.rateSuffix}</div>
                     </td>
                     <td className={td}>
                       {statusBadge(o)}
-                      <div className="mt-1 text-xs text-slate-500">
+                      <div className="mt-1 text-xs text-ink-muted">
                         {o.status === "odbijena" && o.lostReason
                           ? o.lostReason
                           : o.status === "prihvacena"
@@ -197,7 +197,7 @@ export default function OffersTab({
                         </span>
                       ) : o.status === "prihvacena" || o.status === "odbijena" ? (
                         <button
-                          className="text-xs font-semibold text-slate-500 hover:underline"
+                          className="text-xs font-semibold text-ink-muted hover:underline"
                           disabled={busy}
                           onClick={() => decide(o, o.sentAt ? "poslata" : "nacrt")}
                         >
@@ -205,23 +205,23 @@ export default function OffersTab({
                         </button>
                       ) : (
                         <span className="flex items-center justify-end gap-3 text-xs font-semibold">
-                          <a className="text-slate-700 hover:underline" href={`/sales/offers/${o.id}`}>
+                          <a className="text-ink hover:underline" href={`/sales/offers/${o.id}`}>
                             Izmeni
                           </a>
                           {!o.sentAt && o.leadId && (
-                            <a className="text-blue-700 hover:underline" href={`/sales?lead=${o.leadId}&offer=${o.id}`}>
+                            <a className="text-link hover:underline" href={`/sales?lead=${o.leadId}&offer=${o.id}`}>
                               Pošalji
                             </a>
                           )}
                           <button
-                            className="text-green-700 hover:underline"
+                            className="text-green-ink hover:underline"
                             disabled={busy}
                             title="Označava leada kao dobijenog i pravi klijenta i najam u pripremi"
                             onClick={() => decide(o, "prihvacena")}
                           >
                             Prihvaćena
                           </button>
-                          <button className="text-red-700 hover:underline" disabled={busy} onClick={() => setRejecting(o.id)}>
+                          <button className="text-danger hover:underline" disabled={busy} onClick={() => setRejecting(o.id)}>
                             Odbijena
                           </button>
                         </span>

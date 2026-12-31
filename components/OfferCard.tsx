@@ -19,7 +19,7 @@ function Spec({ label, value }: { label: string; value: string | number | null }
 export function OfferDocument({ offer, photo }: { offer: Offer; photo: string | null }) {
   const { car } = offer;
   const page =
-    "offer-page relative mx-auto w-full max-w-[210mm] overflow-hidden bg-white pl-[18mm] pr-[14mm] py-[12mm] text-[15px] leading-snug text-black";
+    "offer-page relative mx-auto w-full max-w-[210mm] overflow-hidden bg-white pl-[18mm] pr-[14mm] py-[12mm] font-sans text-[15px] leading-snug text-black";
   const band = (
     // eslint-disable-next-line @next/next/no-img-element
     <img src="/offer-band.jpg" alt="" className="absolute bottom-0 left-0 top-0 h-full w-[9mm] object-fill" />
@@ -174,18 +174,18 @@ export default function OfferCard({
   const rate = `${num(offer.monthlyRateEur)} € ${offer.rateSuffix}`;
   const extra = offer.summary.filter((l) => !["Period najma", "Ugovorena kilometraža"].includes(l.label) && !l.label.startsWith("Mesečna rata"));
   return (
-    <div className={"rounded-2xl border border-slate-200 bg-white shadow-sm " + (printable ? "print-flow" : "no-print")}>
-      <div className="no-print border-b border-slate-200 p-5">
+    <div className={"rounded-card border border-card-line bg-white " + (printable ? "print-flow" : "no-print")}>
+      <div className="no-print border-b border-line p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <div className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
               {offer.isDraft ? "Nacrt ponude" : "Ponuda"} {offer.offerNumber} · {offer.productTitle}
               {offer.clientName ? ` · ${offer.clientName}` : ""}
             </div>
             <div className="mt-1 text-lg font-bold">
               {offer.car.brand} {offer.car.model}
             </div>
-            <div className="text-sm text-slate-600">
+            <div className="text-sm text-ink-muted">
               {offer.termMonths} meseci · {num(offer.contractedKm)} km ·{" "}
               {offer.serviceLevel === "full" ? `${offer.servicesCount} servisa` : "standard service"} ·{" "}
               {offer.packageId === "pro" ? "PRO" : "Essential"} · vrednost vozila{" "}
@@ -193,18 +193,18 @@ export default function OfferCard({
               {offer.car.url && (
                 <>
                   {" · "}
-                  <a href={offer.car.url} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+                  <a href={offer.car.url} target="_blank" rel="noopener noreferrer" className="text-link underline">
                     oglas
                   </a>
                 </>
               )}
             </div>
           </div>
-          <div className="rounded-xl bg-slate-900 px-4 py-3 text-right text-white">
-            <div className="text-[10px] uppercase tracking-wide text-slate-300">Mesečna rata</div>
+          <div className="rounded-box bg-panel px-4 py-3 text-right text-white">
+            <div className="text-[10px] uppercase tracking-wide text-panel-text">Mesečna rata</div>
             <div className="text-2xl font-bold tabular-nums">{rate}</div>
             {extra.map((l) => (
-              <div key={l.label} className="text-xs text-slate-300">
+              <div key={l.label} className="text-xs text-panel-text">
                 {l.label}: {l.value} {l.suffix}
               </div>
             ))}
@@ -212,16 +212,16 @@ export default function OfferCard({
         </div>
 
         <details className="mt-4 text-sm">
-          <summary className="cursor-pointer font-semibold text-slate-700">
+          <summary className="cursor-pointer font-semibold text-ink">
             Interna kalkulacija (ne štampa se)
           </summary>
           <table className="mt-2 w-full max-w-md">
             <tbody>
               {offer.costLines.map((line) => (
-                <tr key={line.label} className="border-b border-slate-100">
+                <tr key={line.label} className="border-b border-line/70">
                   <td className="py-1 pr-2">
                     {line.label}
-                    {line.note && <span className="text-xs text-slate-500"> · {line.note}</span>}
+                    {line.note && <span className="text-xs text-ink-muted"> · {line.note}</span>}
                   </td>
                   <td className="py-1 text-right tabular-nums">{eur(line.monthlyEur)}</td>
                 </tr>
@@ -233,21 +233,21 @@ export default function OfferCard({
             </tbody>
           </table>
           {offer.rateOverridden && (
-            <p className="mt-2 text-xs text-amber-700">Rata na ponudi je ručno zadata i razlikuje se od izračunate.</p>
+            <p className="mt-2 text-xs text-warn">Rata na ponudi je ručno zadata i razlikuje se od izračunate.</p>
           )}
         </details>
       </div>
 
-      <div className="print-flow bg-slate-100 p-3">
+      <div className="print-flow bg-surface p-3">
         <OfferDocument offer={offer} photo={photo} />
       </div>
 
       {printable && (
-        <div className="no-print flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 p-4">
-          {state === "error" && <span className="text-sm text-red-700">Preuzimanje nije uspelo. Pokušajte ponovo.</span>}
-          {state === "save-error" && <span className="text-sm text-red-700">Ponuda nije sačuvana. Pokušajte ponovo.</span>}
+        <div className="no-print flex flex-wrap items-center justify-end gap-3 border-t border-line p-4">
+          {state === "error" && <span className="text-sm text-danger">Preuzimanje nije uspelo. Pokušajte ponovo.</span>}
+          {state === "save-error" && <span className="text-sm text-danger">Ponuda nije sačuvana. Pokušajte ponovo.</span>}
           {state === "no-photo" && (
-            <span className="text-sm text-amber-700">Dokument nema fotografiju. Dodajte je dugmetom ili ručno u Wordu.</span>
+            <span className="text-sm text-warn">Dokument nema fotografiju. Dodajte je dugmetom ili ručno u Wordu.</span>
           )}
           <input
             ref={photoRef}
@@ -258,13 +258,13 @@ export default function OfferCard({
           />
           <button
             onClick={() => photoRef.current?.click()}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="rounded-full border border-line bg-white px-5 py-2 text-sm font-semibold text-ink transition hover:border-ink/30 hover:bg-surface"
           >
             {photo || offer.car.imageUrl ? "Zameni fotografiju" : "Dodaj fotografiju"}
           </button>
           <button
             onClick={() => window.print()}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="rounded-full border border-line bg-white px-5 py-2 text-sm font-semibold text-ink transition hover:border-ink/30 hover:bg-surface"
           >
             Štampaj / PDF
           </button>
@@ -287,7 +287,7 @@ export default function OfferCard({
                   setState("save-error");
                 }
               }}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:bg-slate-400"
+              className="rounded-full bg-panel-2 px-5 py-2 text-sm font-semibold text-white transition hover:bg-panel disabled:opacity-50"
             >
               Sačuvaj i pošalji{leadName ? `: ${leadName}` : " leadu"}
             </button>
@@ -302,7 +302,7 @@ export default function OfferCard({
                 setState("error");
               }
             }}
-            className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-blue-300"
+            className="rounded-full bg-green px-5 py-2 text-sm font-semibold text-green-ink transition hover:bg-accent disabled:opacity-50"
           >
             {state === "busy" ? "Pripremam…" : "Preuzmi Word dokument"}
           </button>

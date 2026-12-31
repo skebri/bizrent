@@ -120,7 +120,7 @@ export default function ClientDrawer({
             </button>
           </div>
           {rentals.length === 0 ? (
-            <p className="text-sm text-slate-500">Klijent još nema najmova.</p>
+            <p className="text-sm text-ink-muted">Klijent još nema najmova.</p>
           ) : (
             <ul className="space-y-2">
               {rentals.map((r) => {
@@ -129,13 +129,13 @@ export default function ClientDrawer({
                   <li key={r.id}>
                     <button
                       onClick={() => onOpenRental(r)}
-                      className="w-full rounded-xl border border-slate-200 p-3 text-left text-sm hover:bg-slate-50"
+                      className="w-full rounded-box border border-line p-3 text-left text-sm hover:bg-surface"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <b>{r.vehicle}</b>
                         <Badge tone={status?.tone}>{status?.label}</Badge>
                       </div>
-                      <div className="mt-1 text-slate-600">
+                      <div className="mt-1 text-ink-muted">
                         {RENTAL_TYPES.find((t) => t.id === r.rentalType)?.label}
                         {r.startDate && ` · ${fmtDate(r.startDate)} do ${fmtDate(r.endDate) || "?"}`}
                         {r.monthlyRateEur != null && ` · ${eur(r.monthlyRateEur)} mesečno`}

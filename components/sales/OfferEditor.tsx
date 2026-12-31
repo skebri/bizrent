@@ -13,7 +13,7 @@ const toNumber = (v: string): number | null => {
   return v.trim() && Number.isFinite(n) ? n : null;
 };
 const shown = (n: number | null | undefined) => (n == null || n === 0 ? "" : String(n));
-const smallButton = "text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50";
+const smallButton = "text-xs font-semibold text-link hover:underline disabled:opacity-50";
 
 interface Calc {
   rentalType: Offer["rentalType"];
@@ -92,8 +92,8 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  if (loadError) return <div className="p-6 text-sm text-red-700">{loadError}</div>;
-  if (!offer || !meta) return <div className="p-6 text-sm text-slate-500">Učitavam ponudu…</div>;
+  if (loadError) return <div className="p-6 text-sm text-danger">{loadError}</div>;
+  if (!offer || !meta) return <div className="p-6 text-sm text-ink-muted">Učitavam ponudu…</div>;
 
   const change = (patch: Partial<Offer>, sync = false) => {
     setOffer((current) => {
@@ -186,13 +186,13 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <div className="w-full shrink-0 overflow-y-auto border-r border-slate-200 bg-white p-4 lg:w-[460px]">
-        <a className="text-xs font-semibold text-slate-500 hover:underline" href={meta.leadId ? `/sales?lead=${meta.leadId}` : "/sales?tab=offers"}>
+      <div className="w-full shrink-0 overflow-y-auto border-r border-line bg-white p-4 lg:w-[460px]">
+        <a className="text-xs font-semibold text-ink-muted hover:underline" href={meta.leadId ? `/sales?lead=${meta.leadId}` : "/sales?tab=offers"}>
           ← Nazad na {meta.leadId ? `leada ${meta.leadName}`.trim() : "ponude"}
         </a>
         <h1 className="mt-1 text-lg font-bold">Ponuda {offer.offerNumber}</h1>
         {sent && (
-          <p className="mt-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <p className="mt-1 rounded-tile bg-warn-soft px-3 py-2 text-xs text-warn">
             Ova ponuda je već poslata. Klijent na istom linku vidi verziju koju sačuvate.
           </p>
         )}
@@ -262,9 +262,9 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
             onChange={(v) => change({ rateSuffix: v }, true)}
           />
         </div>
-        <details className="mt-3 rounded-lg border border-slate-200 p-3 text-sm">
-          <summary className="cursor-pointer font-semibold text-slate-700">Izračunaj po cenovniku</summary>
-          <p className="mt-2 text-xs text-slate-500">
+        <details className="mt-3 rounded-tile border border-line p-3 text-sm">
+          <summary className="cursor-pointer font-semibold text-ink">Izračunaj po cenovniku</summary>
+          <p className="mt-2 text-xs text-ink-muted">
             Popunjava stavke ponude, tekst paketa i ratu prema periodu i kilometraži iznad. Zamenjuje ono što je tu upisano.
           </p>
           <div className="mt-2 grid gap-3 sm:grid-cols-2">
@@ -300,7 +300,7 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
             <table className="mt-3 w-full text-xs">
               <tbody>
                 {costs.map((line) => (
-                  <tr key={line.label} className="border-b border-slate-100">
+                  <tr key={line.label} className="border-b border-line/70">
                     <td className="py-1 pr-2">{line.label}</td>
                     <td className="py-1 text-right tabular-nums">{eur(line.monthlyEur)}</td>
                   </tr>
@@ -320,7 +320,7 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
                 <input className={inputClass} aria-label="Naziv stavke" placeholder="Naziv" value={line.label} onChange={(e) => set({ label: e.target.value })} />
                 <input className={inputClass} aria-label="Vrednost" placeholder="Vrednost" value={line.value} onChange={(e) => set({ value: e.target.value })} />
                 <input className={`${inputClass} max-w-24`} aria-label="Dodatak" placeholder="+ PDV" value={line.suffix ?? ""} onChange={(e) => set({ suffix: e.target.value || undefined })} />
-                <button className="px-1 text-slate-400 hover:text-red-700" aria-label="Obriši stavku" onClick={() => change({ summary: offer.summary.filter((_, j) => j !== i) })}>
+                <button className="px-1 text-ink-muted hover:text-danger" aria-label="Obriši stavku" onClick={() => change({ summary: offer.summary.filter((_, j) => j !== i) })}>
                   ✕
                 </button>
               </div>
@@ -338,10 +338,10 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
             const set = (patch: Partial<Offer["packageItems"][number]>) =>
               change({ packageItems: offer.packageItems.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
             return (
-              <div key={i} className="rounded-lg border border-slate-200 p-2">
+              <div key={i} className="rounded-tile border border-line p-2">
                 <div className="flex gap-2">
                   <input className={`${inputClass} font-semibold`} aria-label="Naslov usluge" placeholder="Naslov" value={item.title} onChange={(e) => set({ title: e.target.value })} />
-                  <button className="px-1 text-slate-400 hover:text-red-700" aria-label="Obriši uslugu" onClick={() => change({ packageItems: offer.packageItems.filter((_, j) => j !== i) })}>
+                  <button className="px-1 text-ink-muted hover:text-danger" aria-label="Obriši uslugu" onClick={() => change({ packageItems: offer.packageItems.filter((_, j) => j !== i) })}>
                     ✕
                   </button>
                 </div>
@@ -359,7 +359,7 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
         </label>
 
         <SectionTitle>Gotov fajl</SectionTitle>
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-ink-muted">
           Ako ponudu već imate kao PDF, Word ili Excel, priložite je ovde (do 4 MB). Klijent je preuzima sa istog linka.
         </p>
         <input
@@ -375,7 +375,7 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
         />
         <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
           {meta.fileName && (
-            <a className="font-semibold text-slate-800 hover:underline" href={`/api/sales/offers/${offerId}/file`}>
+            <a className="font-semibold text-ink hover:underline" href={`/api/sales/offers/${offerId}/file`}>
               📎 {meta.fileName}
             </a>
           )}
@@ -405,9 +405,9 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
           </label>
         )}
 
-        <div className="sticky bottom-0 -mx-4 mt-6 border-t border-slate-200 bg-white px-4 py-3">
+        <div className="sticky bottom-0 -mx-4 mt-6 border-t border-line bg-white px-4 py-3">
           <ErrorNote text={error} />
-          {note && <div className="mb-2 text-sm font-semibold text-green-700">{note}</div>}
+          {note && <div className="mb-2 text-sm font-semibold text-green-ink">{note}</div>}
           <div className="flex flex-wrap items-center gap-2">
             <button className={primaryButton} disabled={Boolean(busy) || !dirty} onClick={() => run("save", save)}>
               {busy === "save" ? "Čuvam…" : dirty ? "Sačuvaj" : "Sačuvano"}
@@ -440,9 +440,9 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
         </div>
       </div>
 
-      <div className="min-h-[60vh] flex-1 overflow-auto bg-slate-100 p-4">
+      <div className="min-h-[60vh] flex-1 overflow-auto bg-surface p-4">
         {fileOnly && meta.fileName ? (
-          <div className="mx-auto mt-10 max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600">
+          <div className="mx-auto mt-10 max-w-md rounded-box border border-line bg-white p-6 text-center text-sm text-ink-muted">
             Klijent na linku vidi samo fajl <b>{meta.fileName}</b>.
           </div>
         ) : (
