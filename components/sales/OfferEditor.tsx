@@ -52,7 +52,14 @@ function syncSummary(offer: Offer): Offer["summary"] {
 }
 
 /** Write an offer by hand, change one the assistant made, or attach a ready-made file. */
-export default function OfferEditor({ offerId }: { offerId: string }) {
+export default function OfferEditor({
+  offerId,
+  embedded,
+}: {
+  offerId: string;
+  /** Shown inside the chat: no navigation away, and sending opens the message panel there. */
+  embedded?: { onSend?: () => void };
+}) {
   const [meta, setMeta] = useState<LeadOffer | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -200,9 +207,11 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <div className="w-full shrink-0 overflow-y-auto border-r border-line bg-white p-4 lg:w-[460px]">
-        <a className="text-xs font-semibold text-ink-muted hover:underline" href={meta.leadId ? `/sales?lead=${meta.leadId}` : "/sales?tab=offers"}>
-          ← Nazad na {meta.leadId ? `leada ${meta.leadName}`.trim() : "ponude"}
-        </a>
+        {!embedded && (
+          <a className="text-xs font-semibold text-ink-muted hover:underline" href={meta.leadId ? `/sales?lead=${meta.leadId}` : "/sales?tab=offers"}>
+            ← Nazad na {meta.leadId ? `leada ${meta.leadName}`.trim() : "ponude"}
+          </a>
+        )}
         <h1 className="mt-1 text-lg font-bold">Ponuda {offer.offerNumber}</h1>
         {sent && (
           <p className="mt-1 rounded-tile bg-warn-soft px-3 py-2 text-xs text-warn">
@@ -465,7 +474,7 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
             <button className={primaryButton} disabled={Boolean(busy) || !dirty} onClick={() => run("save", save)}>
               {busy === "save" ? "Čuvam…" : dirty ? "Sačuvaj" : "Sačuvano"}
             </button>
-            {meta.leadId && (
+            {meta.leadId && (!embedded || embedded.onSend) && (
               <button
                 className={secondaryButton}
                 disabled={Boolean(busy)}
@@ -473,7 +482,8 @@ export default function OfferEditor({ offerId }: { offerId: string }) {
                 onClick={() =>
                   run("send", async () => {
                     if (dirty) await save();
-                    window.location.assign(`/sales?lead=${meta.leadId}&offer=${offerId}`);
+                    if (embedded?.onSend) embedded.onSend();
+                    else window.location.assign(`/sales?lead=${meta.leadId}&offer=${offerId}`);
                   })
                 }
               >

@@ -6,6 +6,21 @@ import type { CarListing, ChatEvent, ChatOption, Offer } from "@/lib/types";
 import CarGrid from "./CarGrid";
 import OfferCard from "./OfferCard";
 import { buttonClass } from "@/components/ui";
+import LeadConversation from "./sales/LeadConversation";
+import OfferEditor from "./sales/OfferEditor";
+import { Drawer } from "./sales/ui";
+import type { Lead } from "@/lib/sales/types";
+
+/** An offer the chat has stored in the panel. */
+interface Stored {
+  id: string;
+  token: string;
+}
+
+/** The same vehicle and terms calculated again replace the stored offer instead of adding another one. */
+const offerKey = (o: Offer) => `${o.car.brand}|${o.car.model}|${o.productTitle}|${o.termMonths}|${o.packageName}`;
+
+const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 type Item =
   | { kind: "user"; text: string; files?: string[] }
@@ -109,40 +124,94 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
   const lastOfferIndex = items.findLastIndex((i) => i.kind === "offer");
   const lastOptionsIndex = items.findLastIndex((i) => i.kind === "options");
 
-  // Offers that can be saved together for the lead: finished ones, the newest version of each vehicle and terms.
+  // Every finished offer is stored as soon as it appears, so nothing made here is lost and nothing has to be downloaded.
   const photosRef = useRef<Map<number, string | null>>(new Map());
+  const sentPhotoRef = useRef<Map<number, string | null>>(new Map());
+  const inFlight = useRef<Set<number>>(new Set());
+  const byKey = useRef<Map<string, Stored>>(new Map());
+  const [stored, setStored] = useState<Record<number, Stored>>({});
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
+  const [storeError, setStoreError] = useState(false);
+  const [revs, setRevs] = useState<Record<number, { rev: number; photo: string | null }>>({});
+  const [editing, setEditing] = useState<number | null>(null);
+  const [messageFor, setMessageFor] = useState<string[] | null>(null);
+  const [leadRow, setLeadRow] = useState<Lead | null>(null);
+
+  useEffect(() => {
+    items.forEach((item, index) => {
+      if (item.kind !== "offer" || item.offer.isDraft || storedRef.current[index] || inFlight.current.has(index)) return;
+      inFlight.current.add(index);
+      const offer = item.offer;
+      const photo = photosRef.current.get(index) ?? null;
+      const earlier = byKey.current.get(offerKey(offer));
+      const request = earlier
+        ? fetch(`/api/sales/offers/${earlier.id}`, json("PUT", { data: offer, internal: offer, photo: photo ?? undefined }))
+        : fetch("/api/sales/offers", json("POST", { offer, photo, leadId: lead?.id }));
+      request
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const row = ((await res.json()) as { offer: Stored }).offer;
+          byKey.current.set(offerKey(offer), { id: row.id, token: row.token });
+          sentPhotoRef.current.set(index, photo);
+          setStored((prev) => ({ ...prev, [index]: { id: row.id, token: row.token } }));
+          setStoreError(false);
+        })
+        .catch(() => {
+          inFlight.current.delete(index);
+          setStoreError(true);
+        });
+    });
+  }, [items, lead?.id]);
+
+  /** A photo added on the card after the offer was stored goes to the stored offer too. */
+  function photoChanged(index: number, offer: Offer, photo: string | null) {
+    photosRef.current.set(index, photo);
+    const row = storedRef.current[index];
+    if (!row || !photo || sentPhotoRef.current.get(index) === photo) return;
+    sentPhotoRef.current.set(index, photo);
+    void fetch(`/api/sales/offers/${row.id}`, json("PUT", { data: offer, photo })).catch(() => setStoreError(true));
+  }
+
+  /** After the editor closes, the card shows what was saved there. */
+  async function closeEditor(thenMessage: boolean) {
+    const index = editing;
+    setEditing(null);
+    if (index === null) return;
+    const row = storedRef.current[index];
+    try {
+      const res = await fetch(`/api/sales/offers/${row.id}`);
+      if (res.ok) {
+        const fresh = (await res.json()) as { data: Offer; photo: string | null };
+        sentPhotoRef.current.set(index, fresh.photo);
+        setItems((prev) => prev.map((item, i) => (i === index && item.kind === "offer" ? { kind: "offer", offer: { ...item.offer, ...fresh.data } } : item)));
+        setRevs((prev) => ({ ...prev, [index]: { rev: (prev[index]?.rev ?? 0) + 1, photo: fresh.photo } }));
+      }
+    } catch {
+      // The stored offer is intact; only the card keeps its older picture of it.
+    }
+    if (thenMessage) openMessage([row.id]);
+  }
+
+  function openMessage(ids: string[]) {
+    if (!lead || ids.length === 0) return;
+    setMessageFor(ids);
+    void fetch(`/api/sales/leads/${lead.id}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { lead?: Lead } | null) => data?.lead && setLeadRow(data.lead))
+      .catch(() => {});
+  }
+
+  // Stored offers that can go to the lead in one message: the newest version of each vehicle and terms.
   const batch = (() => {
     const latest = new Map<string, { index: number; offer: Offer }>();
     items.forEach((item, index) => {
-      if (item.kind !== "offer" || item.offer.isDraft) return;
-      const o = item.offer;
-      latest.set(`${o.car.brand}|${o.car.model}|${o.productTitle}|${o.termMonths}|${o.packageName}`, { index, offer: o });
+      if (item.kind === "offer" && !item.offer.isDraft && stored[index]) latest.set(offerKey(item.offer), { index, offer: item.offer });
     });
     return [...latest.values()];
   })();
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
-  const [saving, setSaving] = useState<"idle" | "busy" | "error">("idle");
   const chosen = batch.filter((b) => !skipped.has(b.index));
-
-  async function saveAll() {
-    if (!lead || chosen.length === 0) return;
-    setSaving("busy");
-    try {
-      const ids: string[] = [];
-      for (const { index, offer } of chosen) {
-        const res = await fetch(`/api/sales/leads/${lead.id}/offers`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ offer, photo: photosRef.current.get(index) ?? null }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        ids.push(((await res.json()) as { offer: { id: string } }).offer.id);
-      }
-      window.location.assign(`/sales?lead=${lead.id}&offer=${ids.join(",")}`);
-    } catch {
-      setSaving("error");
-    }
-  }
 
   // Opened from a lead who wrote something: the assistant reads it and proposes the offers, without waiting to be asked.
   const started = useRef(false);
@@ -295,7 +364,12 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
     setDocPhoto(null);
     setItems([]);
     setSkipped(new Set());
+    setStored({});
+    setRevs({});
     photosRef.current.clear();
+    sentPhotoRef.current.clear();
+    inFlight.current.clear();
+    byKey.current.clear();
     setApiMessages([]);
     listingsRef.current.clear();
   }
@@ -381,15 +455,40 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
             }
             if (item.kind === "offer") {
               return (
-                <OfferCard
-                  key={index}
-                  offer={item.offer}
-                  printable={index === lastOfferIndex}
-                  leadId={lead?.id}
-                  leadName={lead?.name}
-                  documentPhoto={docPhoto}
-                  onPhoto={(photo) => photosRef.current.set(index, photo)}
-                />
+                <div key={index}>
+                  <OfferCard
+                    key={revs[index]?.rev ?? 0}
+                    offer={item.offer}
+                    printable={index === lastOfferIndex}
+                    documentPhoto={docPhoto}
+                    initialPhoto={revs[index]?.photo}
+                    onPhoto={(photo) => photoChanged(index, item.offer, photo)}
+                  />
+                  {!item.offer.isDraft && (
+                    <div className="no-print mt-2 flex flex-wrap items-center gap-2 rounded-card border border-card-line bg-white px-4 py-3">
+                      {stored[index] ? (
+                        <>
+                          <span className="mr-auto text-sm font-semibold text-green-ink">✓ Sačuvano u ponudama</span>
+                          <button className={buttonClass("primary")} onClick={() => setEditing(index)}>
+                            Izmeni ponudu
+                          </button>
+                          {lead && (
+                            <button className={buttonClass("secondary")} onClick={() => openMessage([stored[index].id])}>
+                              Poruka za: {lead.name}
+                            </button>
+                          )}
+                          <a className={buttonClass("secondary")} href={`/o/${stored[index].token}`} target="_blank" rel="noopener noreferrer">
+                            Otvori kao klijent
+                          </a>
+                        </>
+                      ) : (
+                        <span className={`text-sm ${storeError ? "text-danger" : "text-ink-muted"}`}>
+                          {storeError ? "Ponuda nije sačuvana. Pokušaće ponovo pri sledećoj poruci." : "Čuvam ponudu…"}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             }
             if (item.kind === "options") {
@@ -452,10 +551,9 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
                 ))}
               </ul>
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button className={buttonClass("primary")} disabled={saving === "busy" || chosen.length === 0} onClick={saveAll}>
-                  {saving === "busy" ? "Čuvam…" : `Sačuvaj ${chosen.length === batch.length ? "sve" : "izabrane"} (${chosen.length}) i pošalji u jednom mejlu`}
+                <button className={buttonClass("primary")} disabled={chosen.length === 0} onClick={() => openMessage(chosen.map((c) => stored[c.index].id))}>
+                  Poruka sa {chosen.length === batch.length ? "svim ponudama" : "izabranim ponudama"} ({chosen.length})
                 </button>
-                {saving === "error" && <span className="text-sm text-danger">Ponude nisu sačuvane. Pokušajte ponovo.</span>}
               </div>
             </div>
           )}
@@ -534,6 +632,30 @@ export default function Chat({ lead }: { lead?: ChatLead | null }) {
           </button>
         </div>
       </form>
+
+      {editing !== null && stored[editing] && (
+        <div className="no-print fixed inset-0 z-30 flex flex-col bg-white" role="dialog" aria-label="Izmena ponude">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3">
+            <h2 className="text-lg font-medium tracking-tight text-ink">Izmena ponude</h2>
+            <button className={buttonClass("secondary")} onClick={() => void closeEditor(false)}>
+              Nazad u razgovor
+            </button>
+          </div>
+          <OfferEditor offerId={stored[editing].id} embedded={{ onSend: lead ? () => void closeEditor(true) : undefined }} />
+        </div>
+      )}
+
+      {messageFor && lead && (
+        <div className="no-print">
+          <Drawer title={`Poruka za: ${lead.name}`} onClose={() => setMessageFor(null)}>
+            {leadRow ? (
+              <LeadConversation key={messageFor.join(",")} lead={leadRow} composeOfferId={messageFor.join(",")} onChanged={() => {}} />
+            ) : (
+              <p className="text-sm text-ink-muted">Učitavam leada…</p>
+            )}
+          </Drawer>
+        </div>
+      )}
     </div>
   );
 }
