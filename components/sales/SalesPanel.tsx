@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CLIENT_KINDS,
+  LEAD_CHANNELS,
+  LEAD_DIRECTIONS,
   LEAD_STAGES,
+  channelLabel,
   RENTAL_STATUSES,
   RENTAL_TYPES,
   TIRE_SETS,
@@ -79,6 +82,8 @@ export default function SalesPanel() {
   const [search, setSearch] = useState("");
   const [stageFilter, setStageFilter] = useState("");
   const [campaignFilter, setCampaignFilter] = useState("");
+  const [channelFilter, setChannelFilter] = useState("");
+  const [directionFilter, setDirectionFilter] = useState("");
   const [repliedOnly, setRepliedOnly] = useState(false);
   const [rentalStatusFilter, setRentalStatusFilter] = useState("");
 
@@ -144,6 +149,8 @@ export default function SalesPanel() {
     (l) =>
       (!stageFilter || l.stage === stageFilter) &&
       (!campaignFilter || l.lemlistCampaignName === campaignFilter) &&
+      (!channelFilter || (l.channel ?? "none") === channelFilter) &&
+      (!directionFilter || l.direction === directionFilter) &&
       (!repliedOnly || l.lastReplyAt) &&
       matches(search, l.lastReplyText, l.firstName, l.lastName, `${l.firstName} ${l.lastName}`, l.email, l.companyName, l.phone),
   );
@@ -282,6 +289,59 @@ export default function SalesPanel() {
                 </div>
               </div>
 
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <h3 className="mb-3 text-sm font-bold">Leadovi po izvoru</h3>
+                {overview.sources.length === 0 ? (
+                  <p className="text-sm text-slate-500">Još nema leadova.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[520px] text-sm">
+                      <thead>
+                        <tr>
+                          <th className={th}>Izvor</th>
+                          <th className={th}>Smer</th>
+                          <th className={`${th} text-right`}>Leadova</th>
+                          <th className={`${th} text-right`}>Odgovorilo</th>
+                          <th className={`${th} text-right`}>Dobijeno</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.sources.map((row) => {
+                          const direction = LEAD_DIRECTIONS.find((d) => d.id === row.direction);
+                          const share = (n: number) => (row.leads ? ` (${Math.round((n / row.leads) * 100)}%)` : "");
+                          return (
+                            <tr
+                              key={`${row.channel}-${row.direction}`}
+                              className={rowClass}
+                              onClick={() => {
+                                setChannelFilter(row.channel ?? "none");
+                                setDirectionFilter(row.direction ?? "");
+                                setStageFilter("");
+                                setCampaignFilter("");
+                                setSearch("");
+                                setTab("leads");
+                              }}
+                            >
+                              <td className={td}>{channelLabel(row.channel)}</td>
+                              <td className={td}>{direction ? <Badge tone={direction.tone}>{direction.label}</Badge> : ""}</td>
+                              <td className={`${td} text-right font-semibold`}>{row.leads}</td>
+                              <td className={`${td} text-right`}>
+                                {row.replied}
+                                <span className="text-slate-500">{share(row.replied)}</span>
+                              </td>
+                              <td className={`${td} text-right`}>
+                                {row.won}
+                                <span className="text-slate-500">{share(row.won)}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="rounded-xl border border-slate-200 bg-white p-4">
                   <div className="mb-3 flex items-center justify-between">
@@ -345,6 +405,28 @@ export default function SalesPanel() {
                     </option>
                   ))}
                 </select>
+                <select className={controlClass} value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} aria-label="Izvor">
+                  <option value="">Svi izvori</option>
+                  {LEAD_CHANNELS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                  <option value="none">Nepoznat izvor</option>
+                </select>
+                <select
+                  className={controlClass}
+                  value={directionFilter}
+                  onChange={(e) => setDirectionFilter(e.target.value)}
+                  aria-label="Smer"
+                >
+                  <option value="">Dolazni i odlazni</option>
+                  {LEAD_DIRECTIONS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
                 {campaignNames.length > 0 && (
                   <select
                     className={`${controlClass} max-w-56`}
@@ -382,13 +464,14 @@ export default function SalesPanel() {
                         <th className={th}>Lead</th>
                         <th className={th}>Firma</th>
                         <th className={th}>Status</th>
-                        <th className={th}>Kampanja</th>
+                        <th className={th}>Izvor</th>
                         <th className={th}>Poslednja aktivnost</th>
                       </tr>
                     </thead>
                     <tbody>
                       {shownLeads.slice(0, 500).map((l) => {
                         const stage = LEAD_STAGES.find((s) => s.id === l.stage);
+                        const direction = LEAD_DIRECTIONS.find((d) => d.id === l.direction);
                         return (
                           <tr key={l.id} className={rowClass} onClick={() => setOpen({ kind: "lead", id: l.id })}>
                             <td className={td}>
@@ -408,7 +491,15 @@ export default function SalesPanel() {
                               <Badge tone={stage?.tone}>{stage?.label ?? l.stage}</Badge>
                               {l.syncError && <div className="mt-1 text-xs text-amber-700">nije poslato u lemlist</div>}
                             </td>
-                            <td className={td}>{l.lemlistCampaignName ?? <span className="text-slate-400">ručno dodat</span>}</td>
+                            <td className={td}>
+                              <span className={l.channel ? "" : "text-slate-400"}>{channelLabel(l.channel)}</span>
+                              {direction && (
+                                <span className="ml-2">
+                                  <Badge tone={direction.tone}>{direction.label}</Badge>
+                                </span>
+                              )}
+                              {l.lemlistCampaignName && <div className="text-xs text-slate-500">{l.lemlistCampaignName}</div>}
+                            </td>
                             <td className={td}>
                               {l.lastActivityType ? (
                                 <>

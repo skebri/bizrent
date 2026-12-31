@@ -2,7 +2,7 @@ import { BadRequest, emailOrNull, jsonBody, salesApi, text } from "@/lib/sales/h
 import { lemlistConfigured } from "@/lib/sales/lemlist";
 import { createLeadRow, listLeads, updateLeadRow } from "@/lib/sales/store";
 import { pushNewLead } from "@/lib/sales/sync";
-import { isLeadStage } from "@/lib/sales/types";
+import { isLeadChannel, isLeadDirection, isLeadStage } from "@/lib/sales/types";
 
 export const maxDuration = 60;
 
@@ -23,6 +23,8 @@ export async function POST(req: Request) {
       phone: text(body.phone, 60) ?? "",
       linkedinUrl: text(body.linkedinUrl) ?? "",
       notes: text(body.notes, 5000) ?? "",
+      channel: isLeadChannel(body.channel) ? body.channel : null,
+      direction: isLeadDirection(body.direction) ? body.direction : null,
       stage: isLeadStage(body.stage) ? body.stage : "novi",
       stageManual: isLeadStage(body.stage) && body.stage !== "novi",
     };
