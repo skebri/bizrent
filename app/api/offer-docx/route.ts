@@ -9,7 +9,9 @@ const str = (v: unknown, max = 300): string => (typeof v === "string" ? v.slice(
 const numOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /** The offer comes back from the browser, so keep only the fields the document needs, with bounded sizes. */
-function sanitize(raw: Offer): Offer {
+function sanitize(input: Offer & { photoBase64?: unknown }): Offer {
+  const { photoBase64: _photo, ...raw } = input;
+  void _photo;
   const car = raw.car ?? ({} as Offer["car"]);
   return {
     ...raw,
@@ -66,13 +68,22 @@ async function loadPhoto(url: string | null): Promise<Buffer | null> {
 export async function POST(req: Request) {
   if (!(await requireEmployee())) return new Response("Unauthorized", { status: 401 });
   let offer: Offer;
+  let uploaded: Buffer | null = null;
   try {
-    offer = sanitize((await req.json()) as Offer);
+    const body = (await req.json()) as Offer & { photoBase64?: unknown };
+    offer = sanitize(body);
+    // A photo the employee added on the offer card (JPEG or PNG) wins over the listing photo.
+    if (typeof body.photoBase64 === "string" && body.photoBase64.length < 5_500_000) {
+      const data = Buffer.from(body.photoBase64, "base64");
+      const jpeg = data[0] === 0xff && data[1] === 0xd8;
+      const png = data[0] === 0x89 && data[1] === 0x50;
+      if (jpeg || png) uploaded = data;
+    }
     if (!offer.car.brand || offer.summary.length === 0) throw new Error("incomplete");
   } catch {
     return new Response("Bad request", { status: 400 });
   }
-  const photo = await loadPhoto(offer.car.imageUrl);
+  const photo = uploaded ?? (await loadPhoto(offer.car.imageUrl));
   const docx = await buildOfferDocx(offer, photo);
   const name = `Ponuda ${offer.offerNumber} - ${offer.car.brand} ${offer.car.model}`.replace(/[^\p{L}\p{N} ._-]/gu, "").slice(0, 100);
   return new Response(new Uint8Array(docx), {

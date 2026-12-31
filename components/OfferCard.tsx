@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Offer } from "@/lib/types";
 
 const eur = (n: number) => n.toLocaleString("sr-RS", { maximumFractionDigits: 2 }) + " €";
@@ -16,7 +16,7 @@ function Spec({ label, value }: { label: string; value: string | number | null }
 }
 
 /** The client-facing document. Follows BizRent's two-page "Car Subscription" offer template. */
-function OfferDocument({ offer }: { offer: Offer }) {
+function OfferDocument({ offer, photo }: { offer: Offer; photo: string | null }) {
   const { car } = offer;
   const page =
     "offer-page relative mx-auto w-full max-w-[210mm] overflow-hidden bg-white pl-[18mm] pr-[14mm] py-[12mm] text-[15px] leading-snug text-black";
@@ -64,9 +64,9 @@ function OfferDocument({ offer }: { offer: Offer }) {
         </div>
 
         <div className="my-8 flex h-[90mm] items-center justify-center">
-          {car.imageUrl && (
+          {(photo ?? car.imageUrl) && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={car.imageUrl} alt="" referrerPolicy="no-referrer" className="max-h-full max-w-full rounded object-contain" />
+            <img src={photo ?? car.imageUrl ?? ""} alt="" referrerPolicy="no-referrer" className="max-h-full max-w-full rounded object-contain" />
           )}
         </div>
 
@@ -126,11 +126,11 @@ function OfferDocument({ offer }: { offer: Offer }) {
   );
 }
 
-async function downloadDocx(offer: Offer): Promise<"ok" | "no-photo"> {
+async function downloadDocx(offer: Offer, photo: string | null): Promise<"ok" | "no-photo"> {
   const res = await fetch("/api/offer-docx", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(offer),
+    body: JSON.stringify(photo ? { ...offer, photoBase64: photo.split(",")[1] } : offer),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const blob = await res.blob();
@@ -141,11 +141,25 @@ async function downloadDocx(offer: Offer): Promise<"ok" | "no-photo"> {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-  return res.headers.get("X-Offer-Photo") === "missing" && offer.car.imageUrl ? "no-photo" : "ok";
+  return res.headers.get("X-Offer-Photo") === "missing" ? "no-photo" : "ok";
 }
 
 export default function OfferCard({ offer, printable }: { offer: Offer; printable: boolean }) {
   const [state, setState] = useState<"idle" | "busy" | "error" | "no-photo">("idle");
+  const [photo, setPhoto] = useState<string | null>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+
+  async function choosePhoto(file: File | undefined) {
+    if (!file) return;
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    setPhoto(canvas.toDataURL("image/jpeg", 0.88));
+    setState("idle");
+  }
   const rate = `${num(offer.monthlyRateEur)} € ${offer.rateSuffix}`;
   const extra = offer.summary.filter((l) => !["Period najma", "Ugovorena kilometraža"].includes(l.label) && !l.label.startsWith("Mesečna rata"));
   return (
@@ -214,15 +228,28 @@ export default function OfferCard({ offer, printable }: { offer: Offer; printabl
       </div>
 
       <div className="print-flow bg-slate-100 p-3">
-        <OfferDocument offer={offer} />
+        <OfferDocument offer={offer} photo={photo} />
       </div>
 
       {printable && (
         <div className="no-print flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 p-4">
           {state === "error" && <span className="text-sm text-red-700">Preuzimanje nije uspelo. Pokušajte ponovo.</span>}
           {state === "no-photo" && (
-            <span className="text-sm text-amber-700">Fotografija nije mogla da se preuzme; ubacite je ručno u dokument.</span>
+            <span className="text-sm text-amber-700">Dokument nema fotografiju. Dodajte je dugmetom ili ručno u Wordu.</span>
           )}
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(e) => choosePhoto(e.target.files?.[0]).catch(() => setState("error"))}
+          />
+          <button
+            onClick={() => photoRef.current?.click()}
+            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            {photo || offer.car.imageUrl ? "Zameni fotografiju" : "Dodaj fotografiju"}
+          </button>
           <button
             onClick={() => window.print()}
             className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
@@ -234,7 +261,7 @@ export default function OfferCard({ offer, printable }: { offer: Offer; printabl
             onClick={async () => {
               setState("busy");
               try {
-                setState((await downloadDocx(offer)) === "no-photo" ? "no-photo" : "idle");
+                setState((await downloadDocx(offer, photo)) === "no-photo" ? "no-photo" : "idle");
               } catch {
                 setState("error");
               }

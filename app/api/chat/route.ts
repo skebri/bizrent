@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import mammoth from "mammoth";
 import { requireEmployee } from "@/auth";
 import { runTool, systemPrompt, TOOLS } from "@/lib/tools";
 import type { CarListing, ChatEvent } from "@/lib/types";
@@ -10,6 +11,31 @@ const MAX_TOOL_ROUNDS = 8;
 
 type Msg = Anthropic.Beta.Messages.BetaMessageParam;
 
+/**
+ * The browser sends Word files as { type: "docx_upload", name, data } blocks, because the model reads
+ * PDFs and images natively but not .docx. They are turned into plain text here, once; the converted
+ * conversation goes back to the browser in the "done" event.
+ */
+async function convertUploads(messages: Msg[]): Promise<void> {
+  for (const message of messages) {
+    if (message.role !== "user" || !Array.isArray(message.content)) continue;
+    const blocks = message.content as unknown as Record<string, unknown>[];
+    for (let i = 0; i < blocks.length; i++) {
+      const block = blocks[i];
+      if (block?.type !== "docx_upload") continue;
+      const name = typeof block.name === "string" ? block.name.slice(0, 120) : "dokument.docx";
+      let text: string;
+      try {
+        const result = await mammoth.extractRawText({ buffer: Buffer.from(String(block.data ?? ""), "base64") });
+        text = result.value.trim().slice(0, 60_000) || "(dokument nema teksta)";
+      } catch {
+        text = "(dokument nije mogao da se pročita)";
+      }
+      blocks[i] = { type: "text", text: `Sadržaj priloženog Word dokumenta "${name}":\n\n${text}` };
+    }
+  }
+}
+
 export async function POST(req: Request) {
   const session = await requireEmployee();
   if (!session) return new Response("Unauthorized", { status: 401 });
@@ -20,6 +46,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     if (!Array.isArray(body?.messages) || body.messages.length === 0) throw new Error("no messages");
     messages = body.messages as Msg[];
+    await convertUploads(messages);
     // The browser keeps the listings it has been shown and sends them back, because the server holds no state.
     if (Array.isArray(body.listings)) {
       for (const car of (body.listings as CarListing[]).slice(0, 200)) {

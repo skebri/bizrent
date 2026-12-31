@@ -60,6 +60,24 @@ export function suggestedServices(termMonths: number, contractedKm: number): num
   return Math.max(Math.floor(contractedKm / PRICING.serviceIntervalKm), Math.floor(termMonths / 12));
 }
 
+export interface ExternalCosts {
+  /** Yearly kasko premium from an insurer's quote. */
+  kaskoYearlyEur?: number;
+  /** Monthly instalment from a finance house's quote. Replaces the vehicle cost lines. */
+  financeMonthlyEur?: number;
+  /** Yearly price of tyre storage and seasonal change from a tyre hotel's quote. */
+  tireStorageYearlyEur?: number;
+  /** Price of one set of tyres. */
+  tireSetEur?: number;
+  /** Price of one regular service. */
+  servicePriceEur?: number;
+  registrationYearlyEur?: number;
+  /** Any other monthly cost from an outside quote. Labels are generic and internal. */
+  other?: { label: string; monthlyEur: number }[];
+}
+
+const QUOTED = "prema dostavljenoj ponudi";
+
 export interface OfferInput {
   clientName: string;
   preparedBy: string;
@@ -75,6 +93,8 @@ export interface OfferInput {
   depositEur?: number;
   kaskoFixedEur?: number;
   kaskoPercent?: number;
+  /** Figures taken from outside quotes (insurer, finance house, tyre hotel, service). They replace the placeholder rates. */
+  external?: ExternalCosts;
   monthlyRateOverrideEur?: number;
   isDraft: boolean;
 }
@@ -101,8 +121,14 @@ export function buildOffer(input: OfferInput): Offer {
   const downEur = Math.round((price * downPct) / 100);
   const buyoutEur = Math.round((price * buyoutPct) / 100);
 
+  const ext = input.external ?? {};
+  const servicePrice = ext.servicePriceEur ?? PRICING.servicePriceEur;
+  const tireSet = ext.tireSetEur ?? PRICING.tiresSetEur[pkg];
+
   const costLines: CostLine[] = [];
-  if (lease) {
+  if (ext.financeMonthlyEur !== undefined) {
+    costLines.push({ label: "Finansiranje vozila", monthlyEur: ext.financeMonthlyEur, note: QUOTED });
+  } else if (lease) {
     costLines.push({
       label: "Otplata vozila",
       monthlyEur: (price - downEur - buyoutEur) / termMonths,
@@ -120,23 +146,37 @@ export function buildOffer(input: OfferInput): Offer {
       note: `${(vehicleMonthlyRate(termMonths) * 100).toFixed(2)}% vrednosti vozila mesečno`,
     });
   }
+  costLines.push(
+    ext.kaskoYearlyEur !== undefined
+      ? { label: "Kasko osiguranje", monthlyEur: ext.kaskoYearlyEur / 12, note: QUOTED }
+      : {
+          label: "Kasko osiguranje",
+          monthlyEur: ((price * PRICING.insuranceYearlyRate) / 12) * (pkg === "pro" ? PRICING.proInsuranceFactor : 1),
+        },
+  );
   costLines.push({
-    label: "Kasko osiguranje",
-    monthlyEur: ((price * PRICING.insuranceYearlyRate) / 12) * (pkg === "pro" ? PRICING.proInsuranceFactor : 1),
+    label: "Registracija",
+    monthlyEur: (ext.registrationYearlyEur ?? PRICING.registrationYearlyEur) / 12,
+    note: ext.registrationYearlyEur !== undefined ? QUOTED : undefined,
   });
-  costLines.push({ label: "Registracija", monthlyEur: PRICING.registrationYearlyEur / 12 });
   if (full) {
     costLines.push({
-      label: `Servisi (${servicesCount} × ${PRICING.servicePriceEur} €)`,
-      monthlyEur: (servicesCount * PRICING.servicePriceEur) / termMonths,
+      label: `Servisi (${servicesCount} × ${num(servicePrice)} €)`,
+      monthlyEur: (servicesCount * servicePrice) / termMonths,
+      note: ext.servicePriceEur !== undefined ? QUOTED : undefined,
     });
     costLines.push({
       label: `Gume (${pkg === "pro" ? "premium" : "standard"})`,
-      monthlyEur: ((contractedKm / PRICING.tiresSetKm) * PRICING.tiresSetEur[pkg]) / termMonths,
+      monthlyEur: ((contractedKm / PRICING.tiresSetKm) * tireSet) / termMonths,
+      note: ext.tireSetEur !== undefined ? QUOTED : undefined,
     });
+    if (ext.tireStorageYearlyEur !== undefined) {
+      costLines.push({ label: "Zamena i skladište guma", monthlyEur: ext.tireStorageYearlyEur / 12, note: QUOTED });
+    }
     costLines.push({ label: "Telematika", monthlyEur: PRICING.telematicsMonthlyEur });
     if (pkg === "pro") costLines.push({ label: "PRO usluge", monthlyEur: PRICING.proExtrasMonthlyEur });
   }
+  for (const line of ext.other ?? []) costLines.push({ label: line.label, monthlyEur: line.monthlyEur, note: QUOTED });
   const costs = costLines.reduce((sum, l) => sum + l.monthlyEur, 0);
   costLines.push({ label: `BizRent marža (${Math.round(PRICING.marginRate * 100)}%)`, monthlyEur: costs * PRICING.marginRate });
   let total = costs * (1 + PRICING.marginRate);
